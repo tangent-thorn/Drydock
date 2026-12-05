@@ -26,7 +26,7 @@ body:
     id: tab
     attributes:
       label: Where
-      options: [Overview, Fleet, Levelling, Salvage, Gil, History, Projection, Tracking, Setup window, Settings, Info bar, Other]
+      options: [Overview, Fleet, FC Points, Levelling, Salvage, Gil, History, Projection, Restock, Tracking, Setup window, Settings, Info bar, Other]
     validations:
       required: true
   - type: textarea
