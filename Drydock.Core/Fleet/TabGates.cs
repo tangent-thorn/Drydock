@@ -134,10 +134,23 @@ public static class TabGates
     private static TabGate? NothingTicked(SourceReads s, IReadOnlySet<string> excluded)
     {
         if (s.Tracking is { Characters.Count: > 0 } t && t.Characters.All(c => excluded.Contains(c.Key)))
-            return new(GateKind.Empty, [AllUnticked]);
+            return new(GateKind.Empty, [WithAutoRetainer(t.Characters, AllUnticked, "Every character")]);
         if (s.Fleet?.Fleets is { } fleets && CharacterFilter.Apply(fleets, excluded).Count == 0)
-            return new(GateKind.Empty, [s.Tracking is null ? AllUnticked : NoTickedSubs]);
+            return new(GateKind.Empty, [s.Tracking is not { } tr ? AllUnticked
+                : WithAutoRetainer(tr.Characters.Where(c => !tr.HullsKnown || c.Hulls > 0).ToList(), NoTickedSubs, "Every character with submarines")]);
         return null;
+    }
+
+    /// <summary>
+    /// The line for when nothing counts, naming AutoRetainer's "exclude from deployables" when it is part of the reason:
+    /// the tick alone would send the player to the Tracking tab for something only AutoRetainer can undo.
+    /// </summary>
+    private static string WithAutoRetainer(IReadOnlyList<TrackedCharacter> left, string plain, string who)
+    {
+        if (!left.Any(c => c.ExcludedByAutoRetainer)) return plain;
+        return left.All(c => c.ExcludedByAutoRetainer)
+            ? $"{who} is excluded from deployables in AutoRetainer. Clear the setting in AutoRetainer to count them again."
+            : $"{who} is unticked or excluded from deployables in AutoRetainer. Tick one on the Tracking tab, or clear the setting in AutoRetainer.";
     }
 
     /// <summary>The joined gate plus: at least one character that owns a submarine is ticked on the Tracking tab.</summary>
