@@ -60,7 +60,7 @@ public sealed class Plugin : IDalamudPlugin
 
             CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
             {
-                HelpMessage = "Open Drydock. Subcommands: setup (check the other plugins), refresh (read again), config (settings).",
+                HelpMessage = "Open Drydock. Subcommands: a tab's name (fleet, salvage, fc points, ...) opens it there, setup (check the other plugins), refresh (read again), config (settings).",
             });
 
             BigFont.Init(PluginInterface.UiBuilder);
@@ -203,7 +203,13 @@ public sealed class Plugin : IDalamudPlugin
                 OpenConfig();
                 break;
             default:
-                ChatGui.Print($"Drydock: unknown subcommand \"{sub}\". Use /drydock, /drydock setup, /drydock refresh or /drydock config.");
+                // A tab by name: "/drydock fleet", "/drydock fc points" or "/drydock fcpoints".
+                var tab = Array.Find(MainWindow.TabNames,
+                    t => string.Equals(t.Replace(" ", ""), sub.Replace(" ", ""), StringComparison.OrdinalIgnoreCase));
+                if (tab is not null)
+                    mainWindow.ShowTab(tab);
+                else
+                    ChatGui.Print($"Drydock: unknown subcommand \"{sub}\". Use /drydock, /drydock <tab> (fleet, salvage, ...), /drydock setup, /drydock refresh or /drydock config.");
                 break;
         }
     }

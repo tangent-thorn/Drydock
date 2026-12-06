@@ -78,9 +78,24 @@ public sealed class MainWindow : Window
         Tab("Tracking", snap, DrawTracking);
     }
 
+    /// <summary>The tabs in order, as /drydock &lt;tab&gt; names them.</summary>
+    internal static readonly string[] TabNames =
+        ["Overview", "Fleet", "FC Points", "Restock", "Levelling", "Salvage", "Gil", "History", "Projection", "Tracking"];
+
+    private string? pendingTab;
+
+    /// <summary>Opens the window on a tab; the tab bar selects it on the next draw.</summary>
+    internal void ShowTab(string name)
+    {
+        pendingTab = name;
+        IsOpen = true;
+    }
+
     private void Tab(string name, StatusSnapshot snap, Action<StatusSnapshot> draw)
     {
-        using var item = ImRaii.TabItem(name);
+        var select = pendingTab == name;
+        using var item = ImRaii.TabItem(name, select ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None);
+        if (select) pendingTab = null;
         if (!item) return;
         SafeDraw(name, snap, draw);
     }
