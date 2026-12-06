@@ -35,11 +35,11 @@ public sealed class MainWindow : Window
             Click = _ => openConfig(),
             ShowTooltip = () => ImGui.SetTooltip("Settings"),
         });
-        Size = new Vector2(640, 420);
+        Size = new Vector2(940, 600);
         SizeCondition = ImGuiCond.FirstUseEver;
         SizeConstraints = new WindowSizeConstraints
         {
-            MinimumSize = new Vector2(420, 260),
+            MinimumSize = new Vector2(560, 320),
             MaximumSize = new Vector2(float.MaxValue, float.MaxValue),
         };
     }
@@ -64,40 +64,84 @@ public sealed class MainWindow : Window
 
         SafeDraw("status", snap, DrawStatusStrip);
         ImGui.Separator();
-        using var tabs = ImRaii.TabBar("drydock-tabs");
-        if (!tabs) return;
-        Tab("Overview", snap, DrawOverview);
-        Tab("Fleet", snap, DrawFleet);
-        Tab("FC Points", snap, DrawFcPoints);
-        Tab("Restock", snap, DrawRestock);
-        Tab("Levelling", snap, DrawLevelling);
-        Tab("Salvage", snap, DrawSalvage);
-        Tab("Gil", snap, DrawGil);
-        Tab("History", snap, DrawHistory);
-        Tab("Projection", snap, DrawProjection);
-        Tab("Tracking", snap, DrawTracking);
+
+        var pages = Pages();
+        DrawNav(pages);
+        ImGui.SameLine();
+        using var body = ImRaii.Child("drydock-page", Vector2.Zero, false);
+        if (!body) return;
+        var page = pages[Math.Clamp(selected, 0, pages.Length - 1)];
+        DrawPageHeader(page);
+        SafeDraw(page.Name, snap, page.Draw);
     }
 
-    /// <summary>The tabs in order, as /drydock &lt;tab&gt; names them.</summary>
+    private sealed record Page(string Name, FontAwesomeIcon Icon, string About, Action<StatusSnapshot> Draw);
+
+    // Name, icon and one line on what the page is for. The order here is the sidebar's.
+    private Page[] Pages() =>
+    [
+        new("Overview", FontAwesomeIcon.Home, "Today at a glance: salvage, who's farming, what's back and where you stand.", DrawOverview),
+        new("Fleet", FontAwesomeIcon.Ship, "Every sub by FC, with rank, route and when it's back.", DrawFleet),
+        new("FC Points", FontAwesomeIcon.Coins, "Company credits per FC and the ceruleum tanks they buy.", DrawFcPoints),
+        new("Restock", FontAwesomeIcon.ShoppingCart, "Ceruleum tanks and repair kits, per character.", DrawRestock),
+        new("Levelling", FontAwesomeIcon.ArrowUp, "Hulls not on a gil route yet, and when they get there.", DrawLevelling),
+        new("Salvage", FontAwesomeIcon.Anchor, "What the fleet makes, what it costs to run, and supplies left.", DrawSalvage),
+        new("Gil", FontAwesomeIcon.Wallet, "Gil across characters and retainers, plus salvage not sold yet.", DrawGil),
+        new("History", FontAwesomeIcon.History, "One row a day, kept by Drydock, charted.", DrawHistory),
+        new("Projection", FontAwesomeIcon.ChartLine, "Where your gil is headed over the next year.", DrawProjection),
+        new("Tracking", FontAwesomeIcon.UserCheck, "Which characters Drydock counts.", DrawTracking),
+    ];
+
+    /// <summary>The pages in order, as /drydock &lt;tab&gt; names them.</summary>
     internal static readonly string[] TabNames =
         ["Overview", "Fleet", "FC Points", "Restock", "Levelling", "Salvage", "Gil", "History", "Projection", "Tracking"];
 
-    private string? pendingTab;
+    private int selected;
 
-    /// <summary>Opens the window on a tab; the tab bar selects it on the next draw.</summary>
+    /// <summary>Opens the window on a page.</summary>
     internal void ShowTab(string name)
     {
-        pendingTab = name;
+        selected = Math.Max(0, Array.IndexOf(TabNames, name));
         IsOpen = true;
     }
 
-    private void Tab(string name, StatusSnapshot snap, Action<StatusSnapshot> draw)
+    // The sidebar: one row per page, icon and name; the open page carries an accent bar in the Dalamud theme's colour.
+    private void DrawNav(Page[] pages)
     {
-        var select = pendingTab == name;
-        using var item = ImRaii.TabItem(name, select ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None);
-        if (select) pendingTab = null;
-        if (!item) return;
-        SafeDraw(name, snap, draw);
+        using var nav = ImRaii.Child("drydock-nav", new Vector2(S(150), 0), false);
+        if (!nav) return;
+        var rowH = ImGui.GetTextLineHeight() + S(12);
+        var accent = ImGui.GetColorU32(ImGuiCol.CheckMark);
+        for (var i = 0; i < pages.Length; i++)
+        {
+            var start = ImGui.GetCursorScreenPos();
+            var width = ImGui.GetContentRegionAvail().X;
+            if (ImGui.Selectable($"##nav{i}", selected == i, ImGuiSelectableFlags.None, new Vector2(width, rowH)))
+                selected = i;
+            var dl = ImGui.GetWindowDrawList();
+            if (selected == i)
+                dl.AddRectFilled(start, start + new Vector2(S(3), rowH), accent, S(2));
+            var textY = start.Y + (rowH - ImGui.GetTextLineHeight()) / 2;
+            var textCol = ImGui.GetColorU32(selected == i ? ImGuiCol.Text : ImGuiCol.TextDisabled);
+            using (ImRaii.PushFont(UiBuilder.IconFont))
+                dl.AddText(new Vector2(start.X + S(12), textY), selected == i ? accent : textCol, pages[i].Icon.ToIconString());
+            dl.AddText(new Vector2(start.X + S(38), textY), textCol, pages[i].Name);
+        }
+    }
+
+    // Each page opens with its icon, its name and what it is for, then a rule.
+    private static void DrawPageHeader(Page page)
+    {
+        var accent = ImGui.GetColorU32(ImGuiCol.CheckMark);
+        var start = ImGui.GetCursorScreenPos();
+        using (ImRaii.PushFont(UiBuilder.IconFont))
+            ImGui.GetWindowDrawList().AddText(start + new Vector2(0, S(2)), accent, page.Icon.ToIconString());
+        ImGui.SetCursorScreenPos(start + new Vector2(S(28), 0));
+        ImGui.TextUnformatted(page.Name);
+        ImGui.SetCursorScreenPos(new Vector2(start.X, ImGui.GetCursorScreenPos().Y));
+        ImGui.TextDisabled(page.About);
+        ImGui.Separator();
+        ImGui.Spacing();
     }
 
     // A tab that throws shows that and nothing more; the others keep working. Each message is logged once.
@@ -132,6 +176,12 @@ public sealed class MainWindow : Window
     // start with the biggest number. The keys follow the column order; a null key is a "-" and sorts last.
     private const ImGuiTableFlags SortableTable = ImGuiTableFlags.RowBg | ImGuiTableFlags.Borders | ImGuiTableFlags.SizingStretchProp
         | ImGuiTableFlags.Sortable | ImGuiTableFlags.SortTristate;
+
+    // A table too wide for the window (FC Points, Restock): fixed columns that scroll sideways, the name
+    // column and the header row frozen so a row stays readable at any width. Its height fills the page
+    // minus what the caller keeps below it.
+    private const ImGuiTableFlags WideTable = ImGuiTableFlags.RowBg | ImGuiTableFlags.Borders | ImGuiTableFlags.SizingFixedFit
+        | ImGuiTableFlags.Sortable | ImGuiTableFlags.SortTristate | ImGuiTableFlags.ScrollX | ImGuiTableFlags.ScrollY;
     private const ImGuiTableColumnFlags BigFirst = ImGuiTableColumnFlags.PreferSortDescending;
 
     // the sorted rows per table, reused frame to frame until the snapshot or the sort moves
@@ -842,12 +892,15 @@ public sealed class MainWindow : Window
         ImGui.TextDisabled(FcPointsText.WhenUpdated);
 
         var copy = CopyButton("fc-points");
-        using (var table = ImRaii.Table("fc-points", 10, SortableTable))
+        var footnotes = FcPointsText.Footnotes(view).ToList();
+        var below = footnotes.Count * ImGui.GetTextLineHeightWithSpacing() + ImGui.GetStyle().ItemSpacing.Y;
+        using (var table = ImRaii.Table("fc-points", 10, WideTable, new Vector2(0, -below)))
         {
             if (table)
             {
-                ImGui.TableSetupColumn("FC", ImGuiTableColumnFlags.WidthStretch, 3);
-                ImGui.TableSetupColumn("Characters", ImGuiTableColumnFlags.WidthStretch, 4);
+                ImGui.TableSetupScrollFreeze(1, 1);
+                ImGui.TableSetupColumn("FC", ImGuiTableColumnFlags.WidthFixed, S(150));
+                ImGui.TableSetupColumn("Characters", ImGuiTableColumnFlags.WidthFixed, S(220));
                 ImGui.TableSetupColumn("Rank", ImGuiTableColumnFlags.WidthFixed | BigFirst, S(45));
                 ImGui.TableSetupColumn("Credits", ImGuiTableColumnFlags.WidthFixed | BigFirst, S(80));
                 ImGui.TableSetupColumn("As of", ImGuiTableColumnFlags.WidthFixed | BigFirst, S(70));
@@ -902,7 +955,7 @@ public sealed class MainWindow : Window
             }
         }
 
-        foreach (var note in FcPointsText.Footnotes(view))
+        foreach (var note in footnotes)
             ImGui.TextDisabled(note);
     }
 
@@ -927,19 +980,20 @@ public sealed class MainWindow : Window
         static string Whole(long? v) => v is { } x ? x.ToString("N0", CultureInfo.InvariantCulture) : "-";
         static string Rate(double v) => v.ToString("0.0", CultureInfo.InvariantCulture);
         var copy = CopyButton("restock");
-        using (var table = ImRaii.Table("restock", 9, SortableTable))
+        using (var table = ImRaii.Table("restock", 9, WideTable, Vector2.Zero))
         {
             if (table)
             {
-                ImGui.TableSetupColumn("Character", ImGuiTableColumnFlags.WidthStretch, 3);
-                ImGui.TableSetupColumn("World", ImGuiTableColumnFlags.WidthStretch, 2);
+                ImGui.TableSetupScrollFreeze(1, 1);
+                ImGui.TableSetupColumn("Character", ImGuiTableColumnFlags.WidthFixed, S(150));
+                ImGui.TableSetupColumn("World", ImGuiTableColumnFlags.WidthFixed, S(100));
                 ImGui.TableSetupColumn("Tanks on hand", ImGuiTableColumnFlags.WidthFixed, S(100));
                 ImGui.TableSetupColumn("Tanks per day", ImGuiTableColumnFlags.WidthFixed | BigFirst, S(100));
                 ImGui.TableSetupColumn("Tanks to buy", ImGuiTableColumnFlags.WidthFixed | BigFirst, S(95));
                 ImGui.TableSetupColumn("Kits on hand", ImGuiTableColumnFlags.WidthFixed, S(90));
                 ImGui.TableSetupColumn("Kits per day", ImGuiTableColumnFlags.WidthFixed | BigFirst, S(90));
                 ImGui.TableSetupColumn("Kits to buy", ImGuiTableColumnFlags.WidthFixed | BigFirst, S(85));
-                ImGui.TableSetupColumn("Kit cost (gil)", ImGuiTableColumnFlags.WidthStretch | BigFirst, 2);
+                ImGui.TableSetupColumn("Kit cost (gil)", ImGuiTableColumnFlags.WidthFixed | BigFirst, S(100));
                 ImGui.TableHeadersRow();
                 var rows = Sorted("restock", snap, view.Rows, r => r.Name, r => r.World, r => r.TanksOnHand, r => r.TanksPerDay, r => r.TanksToBuy,
                     r => r.KitsOnHand, r => r.KitsPerDay, r => r.KitsToBuy, r => r.KitCost);
