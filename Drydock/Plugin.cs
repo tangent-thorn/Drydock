@@ -45,8 +45,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         try
         {
-            // winsqlite3 from System32: nothing native in the plugin folder to lock it against updates.
-            SQLitePCL.raw.SetProvider(new SQLitePCL.SQLite3Provider_winsqlite3());
+            UseSqlite();
 
             Configuration = LoadConfiguration();
             Status = new PluginStatusService(PluginInterface, Configuration);
@@ -86,6 +85,23 @@ public sealed class Plugin : IDalamudPlugin
         {
             Teardown();
             throw;
+        }
+    }
+
+    // winsqlite3 from System32: nothing native in the plugin folder to lock it against updates. Wine has no
+    // winsqlite3 (XIVLauncher.Core on Linux and the Steam Deck), so there it uses the e_sqlite3 Dalamud ships
+    // and has already loaded; still nothing native in the plugin folder.
+    private static void UseSqlite()
+    {
+        // SetProvider calls into the library, so a missing winsqlite3 throws right there.
+        try
+        {
+            SQLitePCL.raw.SetProvider(new SQLitePCL.SQLite3Provider_winsqlite3());
+        }
+        catch (DllNotFoundException)
+        {
+            SQLitePCL.raw.SetProvider(new SQLitePCL.SQLite3Provider_e_sqlite3());
+            Log.Information("winsqlite3 not found, using Dalamud's e_sqlite3");
         }
     }
 
