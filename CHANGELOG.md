@@ -3,6 +3,21 @@
 What changed in each release. The section for a version is what shows in
 the plugin installer when you update.
 
+## 1.2.2
+
+- New sidebar instead of the tab row, with a short line at the top of each
+  page saying what it's for. The window opens bigger (940x600).
+- FC Points and Restock keep the names readable: the name column stays
+  put and the table scrolls sideways when it doesn't fit.
+- /drydock <page> opens straight to that page, like /drydock salvage or
+  /drydock fc points.
+- Privacy mode in settings swaps every character, world, FC and sub name
+  for a stand-in, for screenshots and streaming. Your saved history keeps
+  the real names.
+- If AutoRetainer's exclude list is the reason nothing counts, Drydock
+  says so now.
+- Works on Linux and the Steam Deck. It wouldn't load there before.
+
 ## 1.2.1
 
 - The top line on FC Points now counts the tanks you have on hand, so it
