@@ -20,7 +20,8 @@ public sealed record ViewSettings(
     bool UseMeasuredRates,
     long MilestoneStep = ProjectionMath.DefaultMilestoneStep,
     int FcPointsStaleDays = FcPointsMath.DefaultStaleDays,
-    int RestockDays = RestockMath.DefaultDays)
+    int RestockDays = RestockMath.DefaultDays,
+    bool Privacy = false)
 {
     public WarningThresholds Thresholds => new(SilentDays, LowCeruleum, LowRepairKits, RunwayDays);
 }
@@ -155,6 +156,15 @@ public sealed record StatusSnapshot(long Version, DateOnly Today, SourceInputs I
     public OverviewView? Overview { get; init; }
 
     public TrackingRead? Tracking => Reads.Tracking;
+
+    /// <summary>Privacy mode's stand-ins; null when it is off. <see cref="Inputs"/> and <see cref="Settings"/> stay real.</summary>
+    public NameMask? Mask { get; init; }
+
+    /// <summary>Saved Name@World keys as this snapshot's reads spell them.</summary>
+    public IReadOnlySet<string> ShownKeys(IReadOnlySet<string> saved) => Mask?.Keys(saved) ?? saved;
+
+    /// <summary>The key a tick is saved under for a character this snapshot shows.</summary>
+    public string SavedKey(string shownKey) => Mask?.RealKey(shownKey) ?? shownKey;
 }
 
 // pure on purpose: a recompute from the cached reads has to land on the same numbers as a fresh read
@@ -165,16 +175,22 @@ public static class SnapshotBuilder
             ? FleetTracking.JoinAll(fleet?.Fleets, characters, FleetTracking.DayKey(today, zone))
             : null;
 
-    public static StatusSnapshot Build(SourceInputs raw, ViewSettings s, long version, DateTime nowUtc, TimeZoneInfo zone)
+    public static StatusSnapshot Build(SourceInputs raw, ViewSettings settings, long version, DateTime nowUtc, TimeZoneInfo zone)
     {
+        // the names are swapped before anything is derived, so every string built from them, and the ticks matched
+        // against them, use the stand-ins; the snapshot keeps the real reads for the next recompute
+        var mask = settings.Privacy ? NameMask.Of(raw) : null;
+        var shown = mask?.Apply(raw) ?? raw;
+        var s = mask is null ? settings : settings with { Excluded = mask.Keys(settings.Excluded) };
+
         // subs of an FC the character has since left are not part of any figure; their loot still counts, it was earned
         IReadOnlyList<OldCompany> oldCompanies = [];
-        var inputs = raw;
-        if (raw.Fleet?.Fleets is { } all)
+        var inputs = shown;
+        if (shown.Fleet?.Fleets is { } all)
         {
-            var (current, old) = OldCompanies.Split(all, raw.AutoRetainer?.Characters);
+            var (current, old) = OldCompanies.Split(all, shown.AutoRetainer?.Characters);
             oldCompanies = old;
-            if (old.Count > 0) inputs = raw with { Fleet = raw.Fleet with { Fleets = current } };
+            if (old.Count > 0) inputs = shown with { Fleet = shown.Fleet with { Fleets = current } };
         }
 
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(nowUtc, zone));
@@ -243,8 +259,9 @@ public static class SnapshotBuilder
         var projection = gates.Projection.IsOpen ? ProjectionOf(reads, subsView, economics!, holdings, backlog, plan, today, g) : null;
         var tileReason = TabGates.TileReason(gates.Loot) ?? (tileEconomics is null ? "reading" : null);
         var suppliesNote = TabGates.SuppliesNote(reads);
-        return new StatusSnapshot(version, today, raw, s, reads)
+        return new StatusSnapshot(version, today, raw, settings, reads)
         {
+            Mask = mask,
             OldCompanies = oldCompanies,
             Gates = gates,
             StaleNotes = stale,

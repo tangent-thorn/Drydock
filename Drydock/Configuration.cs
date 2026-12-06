@@ -12,6 +12,9 @@ public class Configuration : IPluginConfiguration
 
     public bool ShowInfoBar { get; set; } = true;
 
+    /// <summary>Shows stand-ins for every character, world, FC and submarine name; the ticks are still saved by the real ones.</summary>
+    public bool PrivacyMode { get; set; }
+
     public int SilentDays { get; set; } = 2;
 
     public int LowCeruleum { get; set; } = 1000;

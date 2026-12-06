@@ -41,6 +41,15 @@ public sealed class ConfigWindow : Window
             onInfoBarChanged();
         }
 
+        var privacy = configuration.PrivacyMode;
+        if (ImGui.Checkbox("Privacy mode", ref privacy))
+        {
+            configuration.PrivacyMode = privacy;
+            configuration.Save();
+            status.Recompute();
+        }
+        ImGui.TextDisabled("Names are replaced by stand-ins, for screenshots and streaming; nothing saved changes.");
+
         if (ImGui.CollapsingHeader("Warnings", ImGuiTreeNodeFlags.DefaultOpen))
         {
             Int("Stale after (days)", configuration.StaleDays, 1, 365, v => configuration.StaleDays = v, refresh: true);

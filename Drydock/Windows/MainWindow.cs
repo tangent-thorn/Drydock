@@ -1182,7 +1182,8 @@ public sealed class MainWindow : Window
         if (!DrawGate(snap.Gates.Tracking)) return;
         var tracking = snap.Tracking!;
         var excluded = configuration.ExcludedCharacters;
-        bool Off(TrackedCharacter c) => c.ExcludedByAutoRetainer || excluded.Contains(c.Key);
+        // the rows may show stand-ins; the tick is saved under the real key either way
+        bool Off(TrackedCharacter c) => c.ExcludedByAutoRetainer || excluded.Contains(snap.SavedKey(c.Key));
         foreach (var note in snap.TrackingNotes)
             ImGui.TextDisabled(note);
 
@@ -1228,11 +1229,12 @@ public sealed class MainWindow : Window
                     }
                     else
                     {
-                        var included = !excluded.Contains(c.Key);
+                        var key = snap.SavedKey(c.Key);
+                        var included = !excluded.Contains(key);
                         if (ImGui.Checkbox($"##include-{c.Key}", ref included))
                         {
-                            if (included) excluded.Remove(c.Key);
-                            else excluded.Add(c.Key);
+                            if (included) excluded.Remove(key);
+                            else excluded.Add(key);
                             configuration.Save();
                             status.Recompute();
                             onExclusionsChanged();

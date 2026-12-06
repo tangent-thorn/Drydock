@@ -131,7 +131,7 @@ public sealed class Plugin : IDalamudPlugin
         try
         {
             var snap = Status.Snapshot;
-            var excluded = CharacterFilter.WithAutoRetainer(Configuration.ExcludedCharacters, snap.Reads.AutoRetainer?.Characters);
+            var excluded = CharacterFilter.WithAutoRetainer(snap.ShownKeys(Configuration.ExcludedCharacters), snap.Reads.AutoRetainer?.Characters);
             var view = FleetSummary.InfoBar(Configuration.ShowInfoBar, Status.Results, snap.Reads.Fleet, excluded, DateTime.UtcNow);
             var change = infoBarState.Next(view);
             if (change.SetText) infoBar.Text = view.Text!;
