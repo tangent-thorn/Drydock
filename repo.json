@@ -3,7 +3,7 @@
     "Author": "tangent-thorn",
     "Name": "Drydock",
     "InternalName": "Drydock",
-    "AssemblyVersion": "1.2.1.0",
+    "AssemblyVersion": "1.2.2.0",
     "TestingAssemblyVersion": null,
     "Description": "Keeps track of every sub across all your characters in one window, what's back, what's still levelling, how much salvage and gil you're making, what you're running low on, and how many days of ceruleum your FC credits will buy. Everything stays on your PC.\n\nNeeds AutoRetainer (custom repo: https://love.puni.sh/ment.json) and Submarine Tracker. Allagan Tools and CashFlow are optional, they add the salvage you haven't sold yet and your real repair kit price.",
     "Punchline": "All your subs in one window, what's back, what's still levelling, what you're making and what you're running low on.",
@@ -26,10 +26,10 @@
     "IsHide": false,
     "IsTestingExclusive": false,
     "DownloadCount": 0,
-    "LastUpdate": "1795327816",
-    "DownloadLinkInstall": "https://github.com/tangent-thorn/Drydock/releases/download/v1.2.1/latest.zip",
-    "DownloadLinkTesting": "https://github.com/tangent-thorn/Drydock/releases/download/v1.2.1/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/tangent-thorn/Drydock/releases/download/v1.2.1/latest.zip",
-    "Changelog": "- The top line on FC Points now counts the tanks you have on hand, so it\n  tells you which FC actually runs out first instead of whichever has the\n  fewest credits.\n- Hover the Characters column on FC Points to see the full list when it\n  gets cut off."
+    "LastUpdate": "1796549818",
+    "DownloadLinkInstall": "https://github.com/tangent-thorn/Drydock/releases/download/v1.2.2/latest.zip",
+    "DownloadLinkTesting": "https://github.com/tangent-thorn/Drydock/releases/download/v1.2.2/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/tangent-thorn/Drydock/releases/download/v1.2.2/latest.zip",
+    "Changelog": "- New sidebar instead of the tab row, with a short line at the top of each\n  page saying what it's for. The window opens bigger (940x600).\n- FC Points and Restock keep the names readable: the name column stays\n  put and the table scrolls sideways when it doesn't fit.\n- /drydock <page> opens straight to that page, like /drydock salvage or\n  /drydock fc points.\n- Privacy mode in settings swaps every character, world, FC and sub name\n  for a stand-in, for screenshots and streaming. Your saved history keeps\n  the real names.\n- If AutoRetainer's exclude list is the reason nothing counts, Drydock\n  says so now.\n- Works on Linux and the Steam Deck. It wouldn't load there before."
   }
 ]
