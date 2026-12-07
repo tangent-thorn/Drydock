@@ -55,6 +55,9 @@ public class Configuration : IPluginConfiguration
     /// <summary>"Name@World" of characters unticked on the Tracking tab.</summary>
     public HashSet<string> ExcludedCharacters { get; set; } = [];
 
+    /// <summary>The version whose What's new page was last opened; the sidebar shows a dot while it is older than the running one.</summary>
+    public string? LastSeenChangelog { get; set; }
+
     public void Save() => Plugin.PluginInterface.SavePluginConfig(this);
 
     /// <summary>Brings every value into the range of its input box; a config edited by hand must not divide by zero or throw.</summary>

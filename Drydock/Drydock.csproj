@@ -17,6 +17,11 @@
     <Content Include="images\icon.png" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- The changelog built in, for the What's new page in the main window. -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\CHANGELOG.md" LogicalName="Drydock.CHANGELOG.md" />
+  </ItemGroup>
+
   <!--
     sqlite through Windows' own winsqlite3.dll (System32), so the package ships no native
     library. A native DLL loaded from the plugin folder cannot be unloaded, which locked the

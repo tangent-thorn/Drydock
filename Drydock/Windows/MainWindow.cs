@@ -70,7 +70,7 @@ public sealed class MainWindow : Window
         ImGui.SameLine();
         using var body = ImRaii.Child("drydock-page", Vector2.Zero, false);
         if (!body) return;
-        var page = pages[Math.Clamp(selected, 0, pages.Length - 1)];
+        var page = showingWhatsNew ? WhatsNewPage : pages[Math.Clamp(selected, 0, pages.Length - 1)];
         DrawPageHeader(page);
         SafeDraw(page.Name, snap, page.Draw);
     }
@@ -98,34 +98,131 @@ public sealed class MainWindow : Window
 
     private int selected;
 
+    // What's new is not one of the pages: it sits apart at the bottom of the sidebar and has no tab name.
+    private bool showingWhatsNew;
+
     /// <summary>Opens the window on a page.</summary>
     internal void ShowTab(string name)
     {
         selected = Math.Max(0, Array.IndexOf(TabNames, name));
+        showingWhatsNew = false;
         IsOpen = true;
     }
 
+    /// <summary>Opens the window on What's new and marks this version's changes seen.</summary>
+    internal void ShowWhatsNew()
+    {
+        OpenWhatsNew();
+        IsOpen = true;
+    }
+
+    private void OpenWhatsNew()
+    {
+        showingWhatsNew = true;
+        var running = Plugin.RunningVersion.ToString(3);
+        if (configuration.LastSeenChangelog == running) return;
+        configuration.LastSeenChangelog = running;
+        configuration.Save();
+    }
+
     // The sidebar: one row per page, icon and name; the open page carries an accent bar in the Dalamud theme's colour.
+    // What's new is pinned to the bottom, with a dot after its name until this version's changes have been opened.
     private void DrawNav(Page[] pages)
     {
         using var nav = ImRaii.Child("drydock-nav", new Vector2(S(150), 0), false);
         if (!nav) return;
         var rowH = ImGui.GetTextLineHeight() + S(12);
-        var accent = ImGui.GetColorU32(ImGuiCol.CheckMark);
         for (var i = 0; i < pages.Length; i++)
         {
-            var start = ImGui.GetCursorScreenPos();
-            var width = ImGui.GetContentRegionAvail().X;
-            if (ImGui.Selectable($"##nav{i}", selected == i, ImGuiSelectableFlags.None, new Vector2(width, rowH)))
+            if (NavRow($"##nav{i}", pages[i], !showingWhatsNew && selected == i, false, rowH))
+            {
                 selected = i;
-            var dl = ImGui.GetWindowDrawList();
-            if (selected == i)
-                dl.AddRectFilled(start, start + new Vector2(S(3), rowH), accent, S(2));
-            var textY = start.Y + (rowH - ImGui.GetTextLineHeight()) / 2;
-            var textCol = ImGui.GetColorU32(selected == i ? ImGuiCol.Text : ImGuiCol.TextDisabled);
-            using (ImRaii.PushFont(UiBuilder.IconFont))
-                dl.AddText(new Vector2(start.X + S(12), textY), selected == i ? accent : textCol, pages[i].Icon.ToIconString());
-            dl.AddText(new Vector2(start.X + S(38), textY), textCol, pages[i].Name);
+                showingWhatsNew = false;
+            }
+        }
+
+        // a window too short for the gap leaves the row straight under the pages; the child scrolls to it
+        var gap = ImGui.GetContentRegionAvail().Y - rowH;
+        if (gap > 0) ImGui.SetCursorPosY(ImGui.GetCursorPosY() + gap);
+        var unseen = WhatsNew.HasUnseen(configuration.LastSeenChangelog, Plugin.RunningVersion);
+        if (NavRow("##navwhatsnew", WhatsNewPage, showingWhatsNew, unseen, rowH))
+            OpenWhatsNew();
+    }
+
+    private static bool NavRow(string id, Page page, bool isSelected, bool dot, float rowH)
+    {
+        var accent = ImGui.GetColorU32(ImGuiCol.CheckMark);
+        var start = ImGui.GetCursorScreenPos();
+        var width = ImGui.GetContentRegionAvail().X;
+        var clicked = ImGui.Selectable(id, isSelected, ImGuiSelectableFlags.None, new Vector2(width, rowH));
+        var dl = ImGui.GetWindowDrawList();
+        if (isSelected)
+            dl.AddRectFilled(start, start + new Vector2(S(3), rowH), accent, S(2));
+        var textY = start.Y + (rowH - ImGui.GetTextLineHeight()) / 2;
+        var textCol = ImGui.GetColorU32(isSelected ? ImGuiCol.Text : ImGuiCol.TextDisabled);
+        using (ImRaii.PushFont(UiBuilder.IconFont))
+            dl.AddText(new Vector2(start.X + S(12), textY), isSelected ? accent : textCol, page.Icon.ToIconString());
+        dl.AddText(new Vector2(start.X + S(38), textY), textCol, page.Name);
+        if (dot)
+        {
+            var x = start.X + S(38) + ImGui.CalcTextSize(page.Name).X + S(8);
+            dl.AddCircleFilled(new Vector2(x, start.Y + rowH / 2), S(3.5f), accent);
+        }
+        return clicked;
+    }
+
+    private Page WhatsNewPage => new("What's new", FontAwesomeIcon.Star, "What changed in each update.", DrawWhatsNew);
+
+    // CHANGELOG.md is built into the plugin; read once, the first time the page is drawn
+    private IReadOnlyList<ChangelogSection>? changelog;
+    private string? changelogError;
+
+    private void DrawWhatsNew(StatusSnapshot _)
+    {
+        if (changelog is null) LoadChangelog();
+        using var scroll = ImRaii.Child("drydock-whatsnew", Vector2.Zero, false);
+        if (!scroll) return;
+        if (changelogError is not null)
+        {
+            ImGui.TextDisabled(changelogError);
+            return;
+        }
+        var accent = ImGui.GetColorU32(ImGuiCol.CheckMark);
+        foreach (var section in changelog!)
+        {
+            using (ImRaii.PushColor(ImGuiCol.Text, accent))
+                ImGui.TextUnformatted(section.Heading);
+            foreach (var item in section.Items)
+            {
+                ImGui.Bullet();
+                ImGui.SameLine();
+                ImGui.TextWrapped(item);
+            }
+            ImGui.Spacing();
+            ImGui.Spacing();
+        }
+    }
+
+    private void LoadChangelog()
+    {
+        try
+        {
+            using var stream = typeof(MainWindow).Assembly.GetManifestResourceStream("Drydock.CHANGELOG.md");
+            if (stream is null)
+            {
+                changelog = [];
+                changelogError = "The changelog isn't built into this copy of Drydock.";
+                return;
+            }
+            using var reader = new StreamReader(stream);
+            changelog = WhatsNew.Parse(reader.ReadToEnd());
+            if (changelog.Count == 0) changelogError = "The changelog built into Drydock is empty.";
+        }
+        catch (Exception ex)
+        {
+            changelog = [];
+            changelogError = "Drydock could not read its changelog.";
+            Plugin.Log.Error(ex, "Drydock could not read its built-in changelog");
         }
     }
 

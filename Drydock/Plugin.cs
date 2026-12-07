@@ -25,6 +25,9 @@ public sealed class Plugin : IDalamudPlugin
     private const string CommandName = "/drydock";
     private static readonly TimeSpan BackgroundRefresh = TimeSpan.FromMinutes(5);
 
+    /// <summary>The plugin's own version, from the csproj; What's new compares the player's last seen one against it.</summary>
+    internal static Version RunningVersion { get; } = typeof(Plugin).Assembly.GetName().Version ?? new Version(0, 0, 0);
+
     private IDtrBarEntry infoBar = null!;
     private readonly InfoBarState infoBarState = new();
     private readonly SetupAutoOpen setupAutoOpen = new();
@@ -59,7 +62,7 @@ public sealed class Plugin : IDalamudPlugin
 
             CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
             {
-                HelpMessage = "Open Drydock. Subcommands: a tab's name (fleet, salvage, fc points, ...) opens it there, setup (check the other plugins), refresh (read again), config (settings).",
+                HelpMessage = "Open Drydock. Subcommands: a tab's name (fleet, salvage, fc points, ...) opens it there, what's new (the changes in each update), setup (check the other plugins), refresh (read again), config (settings).",
             });
 
             BigFont.Init(PluginInterface.UiBuilder);
@@ -111,7 +114,9 @@ public sealed class Plugin : IDalamudPlugin
         Configuration config;
         try
         {
-            config = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+            // A fresh install has nothing new to show; a config from before 1.3.0 has no mark, so the dot shows after the update.
+            config = PluginInterface.GetPluginConfig() as Configuration
+                ?? new Configuration { LastSeenChangelog = RunningVersion.ToString(3) };
         }
         catch (Exception ex)
         {
@@ -217,6 +222,10 @@ public sealed class Plugin : IDalamudPlugin
                 break;
             case "config":
                 OpenConfig();
+                break;
+            case "what's new":
+            case "whats new":
+                mainWindow.ShowWhatsNew();
                 break;
             default:
                 // A tab by name: "/drydock fleet", "/drydock fc points" or "/drydock fcpoints".
