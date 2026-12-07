@@ -114,9 +114,16 @@ public sealed class Plugin : IDalamudPlugin
         Configuration config;
         try
         {
-            // A fresh install has nothing new to show; a config from before 1.3.0 has no mark, so the dot shows after the update.
-            config = PluginInterface.GetPluginConfig() as Configuration
-                ?? new Configuration { LastSeenChangelog = RunningVersion.ToString(3) };
+            // A fresh install has nothing new to show, and the mark is saved so the next update finds it. A config without
+            // a mark is an older install, so the dot shows; so is no config beside Drydock's own history, which every
+            // version since 1.0 writes once it has read a fleet, even when no setting was ever changed.
+            var loaded = PluginInterface.GetPluginConfig() as Configuration;
+            if (loaded is null && !File.Exists(Path.Combine(PluginInterface.GetPluginConfigDirectory(), "history.db")))
+            {
+                loaded = new Configuration { LastSeenChangelog = RunningVersion.ToString(3) };
+                loaded.Save();
+            }
+            config = loaded ?? new Configuration();
         }
         catch (Exception ex)
         {
@@ -225,6 +232,7 @@ public sealed class Plugin : IDalamudPlugin
                 break;
             case "what's new":
             case "whats new":
+            case "whatsnew":
                 mainWindow.ShowWhatsNew();
                 break;
             default:
@@ -234,7 +242,7 @@ public sealed class Plugin : IDalamudPlugin
                 if (tab is not null)
                     mainWindow.ShowTab(tab);
                 else
-                    ChatGui.Print($"Drydock: unknown subcommand \"{sub}\". Use /drydock, /drydock <tab> (fleet, salvage, ...), /drydock setup, /drydock refresh or /drydock config.");
+                    ChatGui.Print($"Drydock: unknown subcommand \"{sub}\". Use /drydock, /drydock <tab> (fleet, salvage, ...), /drydock setup, /drydock refresh, /drydock config or /drydock what's new.");
                 break;
         }
     }
