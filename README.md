@@ -62,7 +62,9 @@ then install Drydock from /xlplugins.
 ## Commands
 
 `/drydock` opens it, `/drydock fleet` (or any page's name) opens it on that
-page. There's also `/drydock setup`, `/drydock refresh` and `/drydock config`.
+page. There's also `/drydock setup`, `/drydock refresh`, `/drydock config`
+and `/drydock what's new`, which shows the changelog. That's also at the
+bottom of the sidebar, with a dot after an update until you've looked.
 
 Privacy mode in settings swaps every character, FC, world and sub name for
 a stand-in, handy for screenshots or streaming.

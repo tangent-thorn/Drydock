@@ -116,12 +116,19 @@ public sealed class Plugin : IDalamudPlugin
         {
             // A fresh install has nothing new to show, and the mark is saved so the next update finds it. A config without
             // a mark is an older install, so the dot shows; so is no config beside Drydock's own history, which every
-            // version since 1.0 writes once it has read a fleet, even when no setting was ever changed.
+            // version since 1.0 creates on its first refresh, even when no setting was ever changed.
             var loaded = PluginInterface.GetPluginConfig() as Configuration;
             if (loaded is null && !File.Exists(Path.Combine(PluginInterface.GetPluginConfigDirectory(), "history.db")))
             {
                 loaded = new Configuration { LastSeenChangelog = RunningVersion.ToString(3) };
-                loaded.Save();
+                try
+                {
+                    loaded.Save();
+                }
+                catch (Exception ex)
+                {
+                    Log.Warning(ex, "Drydock could not save its first configuration");
+                }
             }
             config = loaded ?? new Configuration();
         }
