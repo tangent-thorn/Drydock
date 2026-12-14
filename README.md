@@ -67,7 +67,9 @@ and `/drydock what's new`, which shows the changelog. That's also at the
 bottom of the sidebar, with a dot after an update until you've looked.
 
 Privacy mode in settings swaps every character, FC, world and sub name for
-a stand-in, handy for screenshots or streaming.
+a stand-in, handy for screenshots or streaming. Settings has a search box
+at the top, and you can pick an accent colour there too if you don't want
+your Dalamud theme's.
 
 ## License
 

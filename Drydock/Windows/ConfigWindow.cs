@@ -63,13 +63,13 @@ public sealed class ConfigWindow : Window
                     status.Recompute();
                 }
             }, () => "Names are replaced by stand-ins, for screenshots and streaming; nothing saved changes."),
-            new("Accent colour", DrawAccent, () => "The sidebar's marker, the page icons and the What's new headings."),
+            new("Accent colour color theme", DrawAccent, () => "The sidebar's marker, the page icons and the What's new headings."),
         ]),
         new("Warnings", false,
         [
             new("Stale after (days)", () => Int("Stale after (days)", configuration.StaleDays, 1, 365, v => configuration.StaleDays = v, refresh: true)),
             new("Silent after (days)", () => Int("Silent after (days)", configuration.SilentDays, 1, 30, v => configuration.SilentDays = v)),
-            new("Low ceruleum below", () => Int("Low ceruleum below", configuration.LowCeruleum, 0, 100000, v => configuration.LowCeruleum = v)),
+            new("Low ceruleum below fuel tanks", () => Int("Low ceruleum below", configuration.LowCeruleum, 0, 100000, v => configuration.LowCeruleum = v)),
             new("Low repair kits below", () => Int("Low repair kits below", configuration.LowRepairKits, 0, 100000, v => configuration.LowRepairKits = v)),
             new("Supply runway warning below (days)", () => Int("Supply runway warning below (days)", configuration.RunwayDays, 1, 365, v => configuration.RunwayDays = v)),
             new("FC credits stale after (days)", () => Int("FC credits stale after (days)", configuration.FcPointsStaleDays, 1, 365, v => configuration.FcPointsStaleDays = v)),
@@ -81,11 +81,11 @@ public sealed class ConfigWindow : Window
         ]),
         new("Upkeep", false,
         [
-            new("Ceruleum price (gil)", () => Int("Ceruleum price (gil)", configuration.FuelPrice, 0, 100000, v => configuration.FuelPrice = v)),
+            new("Ceruleum price (gil) fuel tanks", () => Int("Ceruleum price (gil)", configuration.FuelPrice, 0, 100000, v => configuration.FuelPrice = v)),
             new("Repair kit price (gil)", () => Int("Repair kit price (gil)", configuration.KitPrice, 0, 1000000, v => configuration.KitPrice = v),
                 () => "Repair kit price: " + status.KitPriceText),
             // the two rates share one help line, so they show and hide together
-            new("Ceruleum per sector, Repair kits per sector", () =>
+            new("Ceruleum per sector, Repair kits per sector, fuel tanks", () =>
             {
                 Double("Ceruleum per sector", configuration.FuelPerSector, 0, 1000, "%.3f", v => configuration.FuelPerSector = v);
                 Double("Repair kits per sector", configuration.KitsPerSector, 0, 1000, "%.3f", v => configuration.KitsPerSector = v);
@@ -251,5 +251,10 @@ public sealed class ConfigWindow : Window
         staleEdited = false;
     }
 
-    public override void OnClose() => Flush(true);
+    public override void OnClose()
+    {
+        Flush(true);
+        // reopened later, settings start unfiltered
+        query = string.Empty;
+    }
 }

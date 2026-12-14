@@ -5,7 +5,7 @@ namespace Drydock.Core.Fleet;
 /// <summary>One accent choice; a null colour means the Dalamud theme's own (its check mark colour).</summary>
 public sealed record AccentPreset(string Key, string Name, Vector4? Color);
 
-/// <summary>The accent colours the settings offer. Mid tones, so each reads on a dark and a light theme.</summary>
+/// <summary>The accent colours the settings offer. Mid tones made for a dark theme; on a light one "Dalamud theme" follows the theme.</summary>
 public static class AccentPresets
 {
     public const string DefaultKey = "dalamud";

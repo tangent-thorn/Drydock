@@ -9,7 +9,7 @@ namespace Drydock.Windows;
 internal static class Accent
 {
     public static Vector4 Color(AccentPreset preset) =>
-        preset.Color ?? ImGui.ColorConvertU32ToFloat4(ImGui.GetColorU32(ImGuiCol.CheckMark));
+        preset.Color ?? ImGui.GetStyle().Colors[(int)ImGuiCol.CheckMark]; // raw: U32 below applies the style alpha once
 
     public static Vector4 Color(Configuration configuration) => Color(AccentPresets.Find(configuration.AccentPreset));
 
