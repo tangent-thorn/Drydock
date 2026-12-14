@@ -3,6 +3,13 @@
 What changed in each release. The section for a version is what shows in
 the plugin installer when you update.
 
+## 1.3.0
+
+- What's new at the bottom of the sidebar shows what changed in each
+  update. After an update it gets a little dot until you open it, no
+  popup.
+- /drydock what's new opens it too.
+
 ## 1.2.2
 
 - New sidebar instead of the tab row, with a short line at the top of each
