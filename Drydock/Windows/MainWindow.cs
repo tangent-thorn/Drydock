@@ -125,7 +125,7 @@ public sealed class MainWindow : Window
         configuration.Save();
     }
 
-    // The sidebar: one row per page, icon and name; the open page carries an accent bar in the Dalamud theme's colour.
+    // The sidebar: one row per page, icon and name; the open page carries an accent bar in the accent colour (Settings).
     // What's new is pinned to the bottom, with a dot after its name until this version's changes have been opened.
     private void DrawNav(Page[] pages)
     {
@@ -149,9 +149,9 @@ public sealed class MainWindow : Window
             OpenWhatsNew();
     }
 
-    private static bool NavRow(string id, Page page, bool isSelected, bool dot, float rowH)
+    private bool NavRow(string id, Page page, bool isSelected, bool dot, float rowH)
     {
-        var accent = ImGui.GetColorU32(ImGuiCol.CheckMark);
+        var accent = Accent.U32(configuration);
         var start = ImGui.GetCursorScreenPos();
         var width = ImGui.GetContentRegionAvail().X;
         var clicked = ImGui.Selectable(id, isSelected, ImGuiSelectableFlags.None, new Vector2(width, rowH));
@@ -187,7 +187,7 @@ public sealed class MainWindow : Window
             ImGui.TextDisabled(changelogError);
             return;
         }
-        var accent = ImGui.GetColorU32(ImGuiCol.CheckMark);
+        var accent = Accent.U32(configuration);
         foreach (var section in changelog!)
         {
             using (ImRaii.PushColor(ImGuiCol.Text, accent))
@@ -227,9 +227,9 @@ public sealed class MainWindow : Window
     }
 
     // Each page opens with its icon, its name and what it is for, then a rule.
-    private static void DrawPageHeader(Page page)
+    private void DrawPageHeader(Page page)
     {
-        var accent = ImGui.GetColorU32(ImGuiCol.CheckMark);
+        var accent = Accent.U32(configuration);
         var start = ImGui.GetCursorScreenPos();
         using (ImRaii.PushFont(UiBuilder.IconFont))
             ImGui.GetWindowDrawList().AddText(start + new Vector2(0, S(2)), accent, page.Icon.ToIconString());

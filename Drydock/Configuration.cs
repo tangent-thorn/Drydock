@@ -58,6 +58,9 @@ public class Configuration : IPluginConfiguration
     /// <summary>The version whose What's new page was last opened; the sidebar shows a dot while it is older than the running one.</summary>
     public string? LastSeenChangelog { get; set; }
 
+    /// <summary>The key of the accent preset; the Dalamud theme's own colour by default.</summary>
+    public string AccentPreset { get; set; } = AccentPresets.DefaultKey;
+
     public void Save() => Plugin.PluginInterface.SavePluginConfig(this);
 
     /// <summary>Brings every value into the range of its input box; a config edited by hand must not divide by zero or throw.</summary>
@@ -79,5 +82,6 @@ public class Configuration : IPluginConfiguration
         GilTarget = ConfigLimits.Long(GilTarget, ProjectionMath.MinTarget, ProjectionMath.MaxTarget);
         MilestoneStep = ConfigLimits.Long(MilestoneStep, ProjectionMath.MinMilestoneStep, ProjectionMath.MaxTarget);
         ExcludedCharacters ??= [];
+        AccentPreset = AccentPresets.Find(AccentPreset).Key;
     }
 }

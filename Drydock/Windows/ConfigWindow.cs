@@ -1,5 +1,7 @@
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
+using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
 using Drydock.Core.Fleet;
 
@@ -31,70 +33,174 @@ public sealed class ConfigWindow : Window
     private readonly Dictionary<string, Action<double>> applies = [];
     private bool staleEdited;
 
+    // A setting as the search sees it: the text it matches on (its label), what draws it and its help line, if any.
+    // A row with no Draw is a help line on its own.
+    private sealed record Row(string Match, Action? Draw, Func<string>? Help = null);
+
+    private sealed record Section(string Title, bool OpenFirst, Row[] Rows);
+
+    private Section[] Sections() =>
+    [
+        new("General", true,
+        [
+            new("Show in the server info bar", () =>
+            {
+                var bar = configuration.ShowInfoBar;
+                if (ImGui.Checkbox("Show in the server info bar", ref bar))
+                {
+                    configuration.ShowInfoBar = bar;
+                    configuration.Save();
+                    onInfoBarChanged();
+                }
+            }),
+            new("Privacy mode", () =>
+            {
+                var privacy = configuration.PrivacyMode;
+                if (ImGui.Checkbox("Privacy mode", ref privacy))
+                {
+                    configuration.PrivacyMode = privacy;
+                    configuration.Save();
+                    status.Recompute();
+                }
+            }, () => "Names are replaced by stand-ins, for screenshots and streaming; nothing saved changes."),
+            new("Accent colour", DrawAccent, () => "The sidebar's marker, the page icons and the What's new headings."),
+        ]),
+        new("Warnings", false,
+        [
+            new("Stale after (days)", () => Int("Stale after (days)", configuration.StaleDays, 1, 365, v => configuration.StaleDays = v, refresh: true)),
+            new("Silent after (days)", () => Int("Silent after (days)", configuration.SilentDays, 1, 30, v => configuration.SilentDays = v)),
+            new("Low ceruleum below", () => Int("Low ceruleum below", configuration.LowCeruleum, 0, 100000, v => configuration.LowCeruleum = v)),
+            new("Low repair kits below", () => Int("Low repair kits below", configuration.LowRepairKits, 0, 100000, v => configuration.LowRepairKits = v)),
+            new("Supply runway warning below (days)", () => Int("Supply runway warning below (days)", configuration.RunwayDays, 1, 365, v => configuration.RunwayDays = v)),
+            new("FC credits stale after (days)", () => Int("FC credits stale after (days)", configuration.FcPointsStaleDays, 1, 365, v => configuration.FcPointsStaleDays = v)),
+        ]),
+        new("Levelling", false,
+        [
+            new("Resend cadence (hours, 0 = as soon as back)", () => Int("Resend cadence (hours, 0 = as soon as back)", configuration.ResendCadenceHours, 0, 168, v => configuration.ResendCadenceHours = v)),
+            new("Target rank", () => Int("Target rank", configuration.TargetRank, 2, 145, v => configuration.TargetRank = v)),
+        ]),
+        new("Upkeep", false,
+        [
+            new("Ceruleum price (gil)", () => Int("Ceruleum price (gil)", configuration.FuelPrice, 0, 100000, v => configuration.FuelPrice = v)),
+            new("Repair kit price (gil)", () => Int("Repair kit price (gil)", configuration.KitPrice, 0, 1000000, v => configuration.KitPrice = v),
+                () => "Repair kit price: " + status.KitPriceText),
+            // the two rates share one help line, so they show and hide together
+            new("Ceruleum per sector, Repair kits per sector", () =>
+            {
+                Double("Ceruleum per sector", configuration.FuelPerSector, 0, 1000, "%.3f", v => configuration.FuelPerSector = v);
+                Double("Repair kits per sector", configuration.KitsPerSector, 0, 1000, "%.3f", v => configuration.KitsPerSector = v);
+            }, () => "The two rates above are used until the history has measured them."),
+            new("Use measured fuel and kit use", () =>
+            {
+                var measured = configuration.UseMeasuredRates;
+                if (ImGui.Checkbox("Use measured fuel and kit use", ref measured))
+                {
+                    configuration.UseMeasuredRates = measured;
+                    configuration.Save();
+                    status.Recompute();
+                }
+            }),
+            new("", null, () => "Salvage prices are the vendor prices."),
+            new("Restock days", () => Int("Restock days", configuration.RestockDays, RestockMath.MinDays, RestockMath.MaxDays, v => configuration.RestockDays = v),
+                () => "The Restock tab buys enough tanks and kits for this many days."),
+        ]),
+        new("Projection", false,
+        [
+            new("Gil target", () => Double("Gil target", configuration.GilTarget, ProjectionMath.MinTarget, ProjectionMath.MaxTarget, "%.0f",
+                v => configuration.GilTarget = (long)v)),
+            new("Milestone step", () => Double("Milestone step", configuration.MilestoneStep, ProjectionMath.MinMilestoneStep, ProjectionMath.MaxTarget, "%.0f",
+                v => configuration.MilestoneStep = (long)v),
+                () => "The gap between milestones, 250,000,000 by default: the Overview's next milestone and the Projection's list."),
+        ]),
+    ];
+
+    private Section[]? sections;
+    private string query = string.Empty;
+    private string lastQuery = string.Empty;
+
     public override void Draw()
     {
-        var bar = configuration.ShowInfoBar;
-        if (ImGui.Checkbox("Show in the server info bar", ref bar))
-        {
-            configuration.ShowInfoBar = bar;
-            configuration.Save();
-            onInfoBarChanged();
-        }
+        sections ??= Sections();
+        DrawSearchBox();
+        var searching = !string.IsNullOrWhiteSpace(query);
+        var queryChanged = query != lastQuery;
+        lastQuery = query;
 
-        var privacy = configuration.PrivacyMode;
-        if (ImGui.Checkbox("Privacy mode", ref privacy))
-        {
-            configuration.PrivacyMode = privacy;
-            configuration.Save();
-            status.Recompute();
-        }
-        ImGui.TextDisabled("Names are replaced by stand-ins, for screenshots and streaming; nothing saved changes.");
+        // the box stays put while the settings scroll under it
+        using var body = ImRaii.Child("drydock-settings", Vector2.Zero, false);
+        if (!body) return;
 
-        if (ImGui.CollapsingHeader("Warnings", ImGuiTreeNodeFlags.DefaultOpen))
+        var any = false;
+        foreach (var section in sections)
         {
-            Int("Stale after (days)", configuration.StaleDays, 1, 365, v => configuration.StaleDays = v, refresh: true);
-            Int("Silent after (days)", configuration.SilentDays, 1, 30, v => configuration.SilentDays = v);
-            Int("Low ceruleum below", configuration.LowCeruleum, 0, 100000, v => configuration.LowCeruleum = v);
-            Int("Low repair kits below", configuration.LowRepairKits, 0, 100000, v => configuration.LowRepairKits = v);
-            Int("Supply runway warning below (days)", configuration.RunwayDays, 1, 365, v => configuration.RunwayDays = v);
-            Int("FC credits stale after (days)", configuration.FcPointsStaleDays, 1, 365, v => configuration.FcPointsStaleDays = v);
-        }
-
-        if (ImGui.CollapsingHeader("Levelling", ImGuiTreeNodeFlags.DefaultOpen))
-        {
-            Int("Resend cadence (hours, 0 = as soon as back)", configuration.ResendCadenceHours, 0, 168, v => configuration.ResendCadenceHours = v);
-            Int("Target rank", configuration.TargetRank, 2, 145, v => configuration.TargetRank = v);
-        }
-
-        if (ImGui.CollapsingHeader("Upkeep", ImGuiTreeNodeFlags.DefaultOpen))
-        {
-            Int("Ceruleum price (gil)", configuration.FuelPrice, 0, 100000, v => configuration.FuelPrice = v);
-            Int("Repair kit price (gil)", configuration.KitPrice, 0, 1000000, v => configuration.KitPrice = v);
-            ImGui.TextDisabled("Repair kit price: " + status.KitPriceText);
-            Double("Ceruleum per sector", configuration.FuelPerSector, 0, 1000, "%.3f", v => configuration.FuelPerSector = v);
-            Double("Repair kits per sector", configuration.KitsPerSector, 0, 1000, "%.3f", v => configuration.KitsPerSector = v);
-            ImGui.TextDisabled("The two rates above are used until the history has measured them.");
-            var measured = configuration.UseMeasuredRates;
-            if (ImGui.Checkbox("Use measured fuel and kit use", ref measured))
+            if (!searching)
             {
-                configuration.UseMeasuredRates = measured;
-                configuration.Save();
-                status.Recompute();
+                if (!ImGui.CollapsingHeader(section.Title, section.OpenFirst ? ImGuiTreeNodeFlags.DefaultOpen : ImGuiTreeNodeFlags.None))
+                    continue;
+                foreach (var row in section.Rows) DrawRow(row);
+                continue;
             }
-            ImGui.TextDisabled("Salvage prices are the vendor prices.");
-            Int("Restock days", configuration.RestockDays, RestockMath.MinDays, RestockMath.MaxDays, v => configuration.RestockDays = v);
-            ImGui.TextDisabled("The Restock tab buys enough tanks and kits for this many days.");
-        }
 
-        if (ImGui.CollapsingHeader("Projection", ImGuiTreeNodeFlags.DefaultOpen))
+            var matched = section.Rows.Where(r => SettingsSearch.Matches(query, section.Title, r.Match, r.Help?.Invoke())).ToList();
+            if (matched.Count == 0) continue;
+            any = true;
+            // a header of its own while searching, opened as the query changes, so the fold the user left the
+            // section in is still there when the box is cleared
+            if (queryChanged) ImGui.SetNextItemOpen(true, ImGuiCond.Always);
+            if (!ImGui.CollapsingHeader(section.Title + "##search")) continue;
+            foreach (var row in matched) DrawRow(row);
+        }
+        if (searching && !any) ImGui.TextDisabled("No settings match.");
+    }
+
+    private void DrawSearchBox()
+    {
+        var hasText = query.Length > 0;
+        var button = ImGui.GetFrameHeight();
+        ImGui.SetNextItemWidth(hasText ? ImGui.GetContentRegionAvail().X - button - ImGui.GetStyle().ItemSpacing.X : -1);
+        ImGui.InputTextWithHint("##drydock-settings-search", "Search settings", ref query, 128);
+        if (!hasText) return;
+        ImGui.SameLine();
+        bool clear;
+        using (ImRaii.PushFont(UiBuilder.IconFont))
+            clear = ImGui.Button(FontAwesomeIcon.Times.ToIconString() + "##drydock-settings-clear", new Vector2(button, button));
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Clear the search");
+        if (clear) query = string.Empty;
+    }
+
+    private static void DrawRow(Row row)
+    {
+        row.Draw?.Invoke();
+        if (row.Help is not null) ImGui.TextDisabled(row.Help());
+    }
+
+    // A swatch, then a combo of every preset with its swatch; picking one saves at once.
+    private void DrawAccent()
+    {
+        var current = AccentPresets.Find(configuration.AccentPreset);
+        var swatch = ImGui.GetFrameHeight();
+        var width = ImGui.CalcItemWidth();
+        ImGui.ColorButton("##drydock-accent-current", Accent.Color(current), ImGuiColorEditFlags.NoTooltip, new Vector2(swatch, swatch));
+        ImGui.SameLine(0, ImGui.GetStyle().ItemInnerSpacing.X);
+        ImGui.SetNextItemWidth(Math.Max(width - swatch - ImGui.GetStyle().ItemInnerSpacing.X, S(60)));
+        using var combo = ImRaii.Combo("Accent colour", current.Name);
+        if (!combo) return;
+        var size = ImGui.GetTextLineHeight();
+        foreach (var preset in AccentPresets.All)
         {
-            Double("Gil target", configuration.GilTarget, ProjectionMath.MinTarget, ProjectionMath.MaxTarget, "%.0f",
-                v => configuration.GilTarget = (long)v);
-            Double("Milestone step", configuration.MilestoneStep, ProjectionMath.MinMilestoneStep, ProjectionMath.MaxTarget, "%.0f",
-                v => configuration.MilestoneStep = (long)v);
-            ImGui.TextDisabled("The gap between milestones, 250,000,000 by default: the Overview's next milestone and the Projection's list.");
+            var start = ImGui.GetCursorScreenPos();
+            if (ImGui.Selectable("##drydock-accent-" + preset.Key, preset.Key == current.Key) && preset.Key != configuration.AccentPreset)
+            {
+                configuration.AccentPreset = preset.Key;
+                configuration.Save();
+            }
+            var dl = ImGui.GetWindowDrawList();
+            dl.AddRectFilled(start, start + new Vector2(size, size), ImGui.GetColorU32(Accent.Color(preset)), S(2));
+            dl.AddText(start + new Vector2(size + S(6), 0), ImGui.GetColorU32(ImGuiCol.Text), preset.Name);
         }
     }
+
+    private static float S(float px) => MainWindow.S(px);
 
     private void Int(string label, int current, int min, int max, Action<int> set, bool refresh = false)
     {
