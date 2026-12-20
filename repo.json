@@ -3,7 +3,7 @@
     "Author": "tangent-thorn",
     "Name": "Drydock",
     "InternalName": "Drydock",
-    "AssemblyVersion": "1.3.0.0",
+    "AssemblyVersion": "1.4.0.0",
     "TestingAssemblyVersion": null,
     "Description": "Keeps track of every sub across all your characters in one window, what's back, what's still levelling, how much salvage and gil you're making, what you're running low on, and how many days of ceruleum your FC credits will buy. Everything stays on your PC.\n\nNeeds AutoRetainer (custom repo: https://love.puni.sh/ment.json) and Submarine Tracker. Allagan Tools and CashFlow are optional, they add the salvage you haven't sold yet and your real repair kit price.",
     "Punchline": "All your subs in one window, what's back, what's still levelling, what you're making and what you're running low on.",
@@ -26,10 +26,10 @@
     "IsHide": false,
     "IsTestingExclusive": false,
     "DownloadCount": 0,
-    "LastUpdate": "1797269081",
-    "DownloadLinkInstall": "https://github.com/tangent-thorn/Drydock/releases/download/v1.3.0/latest.zip",
-    "DownloadLinkTesting": "https://github.com/tangent-thorn/Drydock/releases/download/v1.3.0/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/tangent-thorn/Drydock/releases/download/v1.3.0/latest.zip",
-    "Changelog": "- What's new at the bottom of the sidebar shows what changed in each\n  update. After an update it gets a little dot until you open it, no\n  popup.\n- /drydock what's new opens it too."
+    "LastUpdate": "1797789880",
+    "DownloadLinkInstall": "https://github.com/tangent-thorn/Drydock/releases/download/v1.4.0/latest.zip",
+    "DownloadLinkTesting": "https://github.com/tangent-thorn/Drydock/releases/download/v1.4.0/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/tangent-thorn/Drydock/releases/download/v1.4.0/latest.zip",
+    "Changelog": "- Settings is split into sections you can fold: General, Warnings,\n  Levelling, Upkeep and Projection. Only General is open at first.\n- Search box at the top of settings. Type \"kit\" or \"fuel\" and you only\n  see the settings that have to do with it.\n- Pick an accent colour in General. It follows your Dalamud theme by\n  default, or there's blue, teal, green, gold, orange, rose and violet."
   }
 ]
