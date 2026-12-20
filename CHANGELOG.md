@@ -3,6 +3,15 @@
 What changed in each release. The section for a version is what shows in
 the plugin installer when you update.
 
+## 1.4.0
+
+- Settings is split into sections you can fold: General, Warnings,
+  Levelling, Upkeep and Projection. Only General is open at first.
+- Search box at the top of settings. Type "kit" or "fuel" and you only
+  see the settings that have to do with it.
+- Pick an accent colour in General. It follows your Dalamud theme by
+  default, or there's blue, teal, green, gold, orange, rose and violet.
+
 ## 1.3.0
 
 - What's new at the bottom of the sidebar shows what changed in each
