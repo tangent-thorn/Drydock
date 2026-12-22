@@ -58,6 +58,9 @@ public class Configuration : IPluginConfiguration
     /// <summary>The version whose What's new page was last opened; the sidebar shows a dot while it is older than the running one.</summary>
     public string? LastSeenChangelog { get; set; }
 
+    /// <summary>The Fleet page shows only the subs that are back.</summary>
+    public bool FleetBackOnly { get; set; }
+
     /// <summary>The key of the accent preset; the Dalamud theme's own colour by default.</summary>
     public string AccentPreset { get; set; } = AccentPresets.DefaultKey;
 

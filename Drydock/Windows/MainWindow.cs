@@ -21,6 +21,8 @@ public sealed class MainWindow : Window
     private readonly Action onExclusionsChanged;
     private DateTime lastAutoCheck = DateTime.MinValue;
     private readonly LogOnce loggedDrawErrors = new();
+    private bool fleetAnyOpen = true;
+    private bool? fleetOpenPending;
 
     internal MainWindow(PluginStatusService status, Configuration configuration, Action openSetup, Action openConfig, Action onExclusionsChanged) : base("Drydock###DrydockMain")
     {
@@ -929,15 +931,53 @@ public sealed class MainWindow : Window
         var farmingCount = snap.FarmingCount;
         ImGui.TextDisabled($"{all.Count} submarines, {all.Count(s => s.ReturnUtc <= now)} back" + (farmingCount is { } fc0 ? $", {fc0} farming" : ", no routes recorded yet"));
 
-        foreach (var fc in fleets)
+        var backOnly = configuration.FleetBackOnly;
+        var shown = backOnly ? FleetSummary.BackOnly(fleets, now) : fleets;
+        if (shown.Count > 0)
         {
-            var next = fc.NextReturnUtc;
+            if (ImGui.SmallButton($"{(fleetAnyOpen ? "Collapse all" : "Expand all")}###fleet-fold"))
+                fleetOpenPending = !fleetAnyOpen;
+            ImGui.SameLine();
+        }
+        if (ImGui.Checkbox("Back only", ref backOnly))
+        {
+            configuration.FleetBackOnly = backOnly;
+            configuration.Save();
+            shown = backOnly ? FleetSummary.BackOnly(fleets, now) : fleets;
+        }
+
+        // every FC folds or opens, also the ones the filter hides, so unticking it shows them the same way
+        if (fleetOpenPending is { } open)
+        {
+            var storage = ImGui.GetStateStorage();
+            foreach (var f in fleets)
+                storage.SetInt(ImGui.GetID(FleetHeaderId(f)), open ? 1 : 0);
+        }
+        fleetOpenPending = null;
+        if (shown.Count == 0)
+        {
+            ImGui.TextDisabled(FleetSummary.NothingBackText(fleets, now));
+            return;
+        }
+
+        var anyOpen = false;
+        foreach (var whole in fleets)
+        {
+            var fc = backOnly ? FleetSummary.BackOnly(whole, now) : whole;
+            if (fc is null) continue;
             var sent = snap.SentToday.GetValueOrDefault(fc.CharacterName);
-            var sentText = sent is null ? "" : $", {sent} sent today";
-            var header = $"{fc.CharacterName} «{fc.Tag}» {fc.World} - {fc.Submarines.Count} subs{sentText}, next back {(next <= now ? "now" : SubmarineTrackerDb.FormatCountdown(next - now))}";
+            string header;
+            if (backOnly) header = FleetSummary.BackOnlyHeader(fc, whole.Submarines.Count, sent);
+            else
+            {
+                var next = fc.NextReturnUtc;
+                var sentText = sent is null ? "" : $", {sent} sent today";
+                header = $"{fc.CharacterName} «{fc.Tag}» {fc.World} - {fc.Submarines.Count} subs{sentText}, next back {(next <= now ? "now" : SubmarineTrackerDb.FormatCountdown(next - now))}";
+            }
             // the id keeps the header open across frames while its text counts down
-            if (!ImGui.CollapsingHeader($"{header}###fc-{fc.CharacterName}-{fc.Tag}-{fc.World}", ImGuiTreeNodeFlags.DefaultOpen))
+            if (!ImGui.CollapsingHeader(header + FleetHeaderId(fc), ImGuiTreeNodeFlags.DefaultOpen))
                 continue;
+            anyOpen = true;
 
             using (var table = ImRaii.Table($"fleet-{fc.CharacterName}-{fc.Tag}-{fc.World}", 4, ImGuiTableFlags.RowBg | ImGuiTableFlags.Borders | ImGuiTableFlags.SizingStretchProp))
             {
@@ -965,7 +1005,10 @@ public sealed class MainWindow : Window
                 }
             }
         }
+        fleetAnyOpen = anyOpen;
     }
+
+    private static string FleetHeaderId(FreeCompanyFleet fc) => $"###fc-{fc.CharacterName}-{fc.Tag}-{fc.World}";
 
     private static void FcCellText(FcCell cell)
     {

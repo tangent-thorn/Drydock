@@ -15,6 +15,8 @@ Everything stays on your PC. No network calls, no telemetry.
   milestone, what's coming back in the next 24 hours, and who's low on
   ceruleum or kits.
 - **Fleet**: every sub by FC, with rank, route and a countdown.
+  Collapse every FC in one click, or tick Back only to see just the subs
+  that are back.
 - **FC Points**: each FC's credits and how many days of ceruleum they buy.
 - **Restock**: tanks and kits each character needs so its subs last 30 days.
 - **Levelling**: subs not on a gil route yet and roughly when they get
