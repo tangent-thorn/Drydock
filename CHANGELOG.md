@@ -3,6 +3,13 @@
 What changed in each release. The section for a version is what shows in
 the plugin installer when you update.
 
+## 1.5.0
+
+- Collapse all at the top of Fleet folds every FC in one click. Click it
+  again (it says Expand all then) to open them back up.
+- Back only next to it hides everything still out, so you just see the
+  subs waiting on you. It stays ticked until you untick it.
+
 ## 1.4.0
 
 - Settings is split into sections you can fold: General, Warnings,
