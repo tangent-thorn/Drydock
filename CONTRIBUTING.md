@@ -6,8 +6,8 @@ first so we're not both wasting time.
 ## Issues
 
 - Say which Drydock version you're on (it's in `/xlplugins`) and which of
-  AutoRetainer, Submarine Tracker, Allagan Tools and CashFlow you have
-  installed and enabled.
+  AutoRetainer, Submarine Tracker and Allagan Tools you have installed and
+  enabled.
 - Say which tab and what you expected to see.
 - `/xllog` lines from around the problem help a lot. Filter on `Drydock`.
 - **Blur or cut your character and retainer names** out of screenshots and

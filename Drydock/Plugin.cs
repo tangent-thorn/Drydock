@@ -21,6 +21,8 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] internal static IDataManager DataManager { get; private set; } = null!;
     [PluginService] internal static IClientState ClientState { get; private set; } = null!;
     [PluginService] internal static IChatGui ChatGui { get; private set; } = null!;
+    [PluginService] internal static IMarketBoard MarketBoard { get; private set; } = null!;
+    [PluginService] internal static IPlayerState PlayerState { get; private set; } = null!;
 
     private const string CommandName = "/drydock";
     private static readonly TimeSpan BackgroundRefresh = TimeSpan.FromMinutes(5);
@@ -43,6 +45,7 @@ public sealed class Plugin : IDalamudPlugin
     private SetupWindow setupWindow = null!;
     private ConfigWindow configWindow = null!;
     private bool setupOpenedByUs;
+    private KitPurchaseHook? kitPurchaseHook;
 
     public Plugin()
     {
@@ -52,6 +55,7 @@ public sealed class Plugin : IDalamudPlugin
 
             Configuration = LoadConfiguration();
             Status = new PluginStatusService(PluginInterface, Configuration);
+            kitPurchaseHook = new KitPurchaseHook(MarketBoard, PlayerState, Status.KitPurchases, Status.Refresh);
 
             setupWindow = new SetupWindow(Status);
             mainWindow = new MainWindow(Status, Configuration, () => setupWindow.IsOpen = true, OpenConfig, UpdateInfoBar);
@@ -109,6 +113,8 @@ public sealed class Plugin : IDalamudPlugin
     }
 
     // A config that cannot be read or holds out-of-range values falls back to defaults instead of stopping the plugin.
+    // A fresh install (neither the configuration nor history.db was there before this load) saves ImportOfferPending with
+    // its first configuration, so the import is offered until its step has run, on this load or a later one.
     private static Configuration LoadConfiguration()
     {
         Configuration config;
@@ -120,7 +126,7 @@ public sealed class Plugin : IDalamudPlugin
             var loaded = PluginInterface.GetPluginConfig() as Configuration;
             if (loaded is null && !File.Exists(Path.Combine(PluginInterface.GetPluginConfigDirectory(), "history.db")))
             {
-                loaded = new Configuration { LastSeenChangelog = RunningVersion.ToString(3) };
+                loaded = new Configuration { LastSeenChangelog = RunningVersion.ToString(3), ImportOfferPending = true };
                 try
                 {
                     loaded.Save();
@@ -194,7 +200,8 @@ public sealed class Plugin : IDalamudPlugin
     private void CheckSetup()
     {
         if (disposed) return;
-        var ready = Status.RequiredReady;
+        // an import step waiting for an answer keeps the window open like a plugin that is not ready
+        var ready = Status.RequiredReady && !Status.ImportOffered;
         if (setupAutoOpen.ShouldOpen(DateTime.UtcNow, Status.Results.Count > 0, ready))
         {
             setupWindow.IsOpen = true;
@@ -203,7 +210,8 @@ public sealed class Plugin : IDalamudPlugin
         else if (setupOpenedByUs && ready)
         {
             setupOpenedByUs = false;
-            setupWindow.IsOpen = false;
+            // an import or skip answered in it: left open so the player sees what was brought in
+            if (!setupWindow.ImportAnswered) setupWindow.IsOpen = false;
         }
     }
 
@@ -265,6 +273,7 @@ public sealed class Plugin : IDalamudPlugin
         if (disposed) return;
         disposed = true;
 
+        kitPurchaseHook?.Dispose();
         if (Status is not null) Status.Refreshed -= OnRefreshed;
         Framework.Update -= OnFrameworkUpdate;
         ClientState.Login -= OnLogin;

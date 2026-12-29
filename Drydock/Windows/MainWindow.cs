@@ -189,6 +189,13 @@ public sealed class MainWindow : Window
             ImGui.TextDisabled(changelogError);
             return;
         }
+        // what an update brought in from a dropped plugin, for its first 30 days
+        var nowUtc = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        foreach (var record in status.Imports)
+        {
+            if (record.ShowsOnWhatsNew(nowUtc) && record.SetupLine(TimeZoneInfo.Local) is { } line)
+                ImGui.TextWrapped(line);
+        }
         var accent = Accent.U32(configuration);
         foreach (var section in changelog!)
         {
@@ -354,7 +361,7 @@ public sealed class MainWindow : Window
 
     private void DrawSalvage(StatusSnapshot snap)
     {
-        DrawStale(snap, PluginRequirements.AutoRetainer, PluginRequirements.SubmarineTracker, PluginRequirements.AllaganTools, PluginRequirements.CashFlow);
+        DrawStale(snap, PluginRequirements.AutoRetainer, PluginRequirements.SubmarineTracker, PluginRequirements.AllaganTools);
         if (!DrawGate(snap.Gates.Production)) return;
         if (snap.Economics is not { } e)
         {
@@ -773,7 +780,9 @@ public sealed class MainWindow : Window
         }
         if (rows.Count < 2)
         {
-            ImGui.TextDisabled("History starts today; charts fill in from tomorrow.");
+            // days brought in from a dropped plugin chart before Drydock has two of its own
+            if (history.Charts.Count == 0) ImGui.TextDisabled("History starts today; charts fill in from tomorrow.");
+            else DrawHistoryCharts(history, snap.Today);
         }
         else
         {
@@ -796,7 +805,7 @@ public sealed class MainWindow : Window
             }
 
             ImGui.Spacing();
-            foreach (var chart in history.Charts) HistoryChart(chart, snap.Today);
+            DrawHistoryCharts(history, snap.Today);
         }
 
         if (rows.Count > 0)
@@ -820,6 +829,16 @@ public sealed class MainWindow : Window
         }
         if (historyDeleteError is { } deleteError)
             ImGui.TextColored(StatusColors.Red, "Could not delete the history: " + deleteError);
+    }
+
+    private static void DrawHistoryCharts(HistoryView history, DateOnly today)
+    {
+        foreach (var chart in history.Charts)
+        {
+            HistoryChart(chart, today);
+            if (history.GilPastNote is { } note && chart.Title.StartsWith("Liquid gil", StringComparison.Ordinal))
+                ImGui.TextDisabled(note);
+        }
     }
 
     private static void HistoryChart(HistoryChartData chart, DateOnly today)
@@ -1101,7 +1120,7 @@ public sealed class MainWindow : Window
 
     private void DrawRestock(StatusSnapshot snap)
     {
-        DrawStale(snap, PluginRequirements.AutoRetainer, PluginRequirements.SubmarineTracker, PluginRequirements.CashFlow);
+        DrawStale(snap, PluginRequirements.AutoRetainer, PluginRequirements.SubmarineTracker);
         if (!DrawGate(snap.Gates.Restock)) return;
         if (snap.Restock is not { } view)
         {

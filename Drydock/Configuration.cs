@@ -64,6 +64,13 @@ public class Configuration : IPluginConfiguration
     /// <summary>The key of the accent preset; the Dalamud theme's own colour by default.</summary>
     public string AccentPreset { get; set; } = AccentPresets.DefaultKey;
 
+    /// <summary>
+    /// Set on a fresh install's first configuration: the data of plugins Drydock no longer needs is offered, not copied by
+    /// itself. Cleared once the import step has stored a marker for every one of them. False in every older configuration,
+    /// which is an update.
+    /// </summary>
+    public bool ImportOfferPending { get; set; }
+
     public void Save() => Plugin.PluginInterface.SavePluginConfig(this);
 
     /// <summary>Brings every value into the range of its input box; a config edited by hand must not divide by zero or throw.</summary>

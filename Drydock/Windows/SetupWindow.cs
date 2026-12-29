@@ -30,6 +30,73 @@ public sealed class SetupWindow : Window
 
     public override void OnOpen() => status.Refresh();
 
+    // the import step's ticks, by source key; ticked unless the player unticked it
+    private readonly Dictionary<string, bool> importTicks = [];
+    // Import and Skip run off the draw thread; the step shows "Working..." until the task is done
+    private Task<IReadOnlyList<ImportRecord>>? importWork;
+    private string? importError;
+
+    /// <summary>Import or Skip was pressed in this window this session: the plugin then leaves it open for the player to read the result.</summary>
+    public bool ImportAnswered { get; private set; }
+
+    private void CollectImportWork()
+    {
+        if (importWork is not { IsCompleted: true } done) return;
+        importWork = null;
+        // a failed import keeps the offer (the service leaves its record offered), so the error goes under the buttons
+        importError = done.IsFaulted
+            ? done.Exception!.GetBaseException().Message
+            : string.Join("; ", done.Result.Where(r => r.State == ImportState.Failed).Select(r => r.Error?.TrimEnd('.'))) is { Length: > 0 } failed ? failed : null;
+    }
+
+    // What was brought in from each dropped plugin, under the plugin table; then the import step while one is offered.
+    private void DrawImports()
+    {
+        CollectImportWork();
+        foreach (var record in status.Imports)
+        {
+            if (record.SetupLine(TimeZoneInfo.Local) is not { } line) continue;
+            if (record.State == ImportState.Failed) ImGui.TextColored(StatusColors.Red, line);
+            else if (record.State == ImportState.Unreadable) ImGui.TextColored(StatusColors.Amber, line);
+            else ImGui.TextWrapped(line);
+        }
+
+        var offered = DroppedImports.Offered(status.Imports);
+        if (offered.Count == 0)
+        {
+            if (importError is { } lost) ImGui.TextColored(StatusColors.Red, "Could not bring it in: " + lost);
+            return;
+        }
+        ImGui.Spacing();
+        ImGui.TextUnformatted("Bring in data from plugins Drydock no longer needs");
+        foreach (var record in offered)
+        {
+            var ticked = importTicks.GetValueOrDefault(record.Source, true);
+            if (ImGui.Checkbox($"{record.OfferText}##import-{record.Source}", ref ticked)) importTicks[record.Source] = ticked;
+        }
+        if (importWork is not null)
+        {
+            ImGui.TextDisabled("Working...");
+            return;
+        }
+        if (ImGui.Button("Import"))
+        {
+            var keys = offered.Where(r => importTicks.GetValueOrDefault(r.Source, true)).Select(r => r.Source).ToHashSet(StringComparer.Ordinal);
+            Answer(keys);
+        }
+        ImGui.SameLine();
+        if (ImGui.Button("Skip")) Answer(new HashSet<string>(StringComparer.Ordinal));
+        if (importError is { } error)
+            ImGui.TextColored(StatusColors.Red, "Could not bring it in: " + error);
+    }
+
+    private void Answer(IReadOnlySet<string> keys)
+    {
+        importError = null;
+        ImportAnswered = true;
+        importWork = status.AnswerImportOfferAsync(keys);
+    }
+
     // What was found in each plugin's file once the check passed: a count, or why the file could not be used.
     private void DrawReadResult(PluginCheckResult r)
     {
@@ -65,11 +132,6 @@ public sealed class SetupWindow : Window
             if (inv.Rows is not null) ImGui.TextDisabled($"Inventory rows read: {inv.Rows.Count:N0}");
             else ImGui.TextColored(StatusColors.Red, "Could not read its inventory file: " + inv.Error);
         }
-        else if (req == PluginRequirements.CashFlow && status.KitPrice is { } kp)
-        {
-            if (kp.Error is null) ImGui.TextDisabled($"Repair kit purchases in the last {CashFlowDb.WindowDays} days: {kp.Samples}");
-            else ImGui.TextColored(StatusColors.Red, "Could not read its database: " + kp.Error);
-        }
     }
 
     public override void Draw()
@@ -82,7 +144,7 @@ public sealed class SetupWindow : Window
             status.Refresh();
         }
 
-        ImGui.TextWrapped("Drydock only reads data that other plugins keep on this computer. It needs AutoRetainer and Submarine Tracker; Allagan Tools and CashFlow are optional.");
+        ImGui.TextWrapped("Drydock only reads data that other plugins keep on this computer. It needs AutoRetainer and Submarine Tracker; Allagan Tools is optional.");
         ImGui.Spacing();
 
         var results = status.Results;
@@ -138,6 +200,9 @@ public sealed class SetupWindow : Window
                 }
             }
         }
+
+        ImGui.Spacing();
+        DrawImports();
 
         ImGui.Spacing();
         if (ImGui.Button("Refresh")) status.Refresh();

@@ -13,4 +13,4 @@ body:
     id: where
     attributes:
       label: Where the data would come from
-      description: Optional. Drydock reads AutoRetainer, Submarine Tracker, Allagan Tools and CashFlow files only.
+      description: Optional. Drydock reads AutoRetainer, Submarine Tracker and Allagan Tools files only.

@@ -50,6 +50,9 @@ public sealed record SourceInputs(
 
     /// <summary>The FC rank that list asks for the tank; null when it was not read.</summary>
     public int? TankRankFromGame { get; init; }
+
+    /// <summary>Liquid gil per date brought in from a dropped plugin (history.db's gil_past); null when it was not read.</summary>
+    public IReadOnlyList<GilDay>? GilPast { get; init; }
 }
 
 /// <summary>What each tab's gate says, decided once per snapshot.</summary>
@@ -98,11 +101,13 @@ public sealed record HistoryChartData(string Title, DateOnly[] Dates, float[] Va
     public bool Enough => Values.Length >= 2;
 }
 
+/// <param name="GilPastNote">"Before Nov 3: gil from CashFlow's records." under the liquid gil chart when it shows any day brought in; else null.</param>
 public sealed record HistoryView(
     IReadOnlyList<HistoryRow> Rows,
     string? Since,
     string? WhyNotRecording,
-    IReadOnlyList<HistoryChartData> Charts);
+    IReadOnlyList<HistoryChartData> Charts,
+    string? GilPastNote = null);
 
 // everything a frame draws, built on the worker and swapped in whole so a frame never mixes old and new
 public sealed record StatusSnapshot(long Version, DateOnly Today, SourceInputs Inputs, ViewSettings Settings, SourceReads Reads)
@@ -274,7 +279,7 @@ public static class SnapshotBuilder
             Rates = rates,
             RatesText = rates.Text,
             KitPriceChoice = kitChoice,
-            KitPriceText = KitPriceChoice.Explain(inputs.KitPrice, TabGates.Usable(TabGates.Result(results, PluginRequirements.CashFlow)), s.KitPrice),
+            KitPriceText = KitPriceChoice.Explain(inputs.KitPrice, s.KitPrice),
             Economics = economics,
             TileEconomics = tileEconomics,
             TileEconomicsReason = tileReason,
@@ -410,19 +415,33 @@ public static class SnapshotBuilder
         if (inputs.HistoryRows is not { } rows) return null;
         var why = HistoryRecorder.WhyNotRecording(inputs.Results, inputs.Fleet, inputs.Loot);
         var charts = new List<HistoryChartData>();
+        var (liquid, pastShown, lastFilled) = HistoryMath.LiquidSeries(rows, inputs.GilPast);
+        string? pastNote = null;
+        var allPositions = rows.Count >= 2 && rows.All(r => r.Position.HasValue);
+        if (rows.Count >= 2 && allPositions)
+        {
+            var range = DateLabels.Range(rows[0].DateValue, rows[^1].DateValue, today);
+            charts.Add(Chart("Position (gil and unsold salvage)", rows.Select(r => (r.DateValue, (float)r.Position!.Value)), range, g));
+        }
+        // the days brought in from a dropped plugin hold gil only, so they show on the liquid chart, beside the position one when that shows
+        if (!allPositions || pastShown)
+        {
+            var title = allPositions ? "Liquid gil" : "Liquid gil (position needs Allagan Tools on every day)";
+            var chart = liquid.Count >= 2
+                ? Chart(title, liquid.Select(p => (p.Date, (float)p.Liquid)), DateLabels.Range(liquid[0].Date, liquid[^1].Date, today), g)
+                : new HistoryChartData(title, [], [], [], "");
+            if (rows.Count >= 2 || chart.Enough) charts.Add(chart);
+            if (pastShown && chart.Enough) pastNote = HistoryMath.GilPastNote(rows, today, lastFilled);
+        }
         if (rows.Count >= 2)
         {
             var range = DateLabels.Range(rows[0].DateValue, rows[^1].DateValue, today);
-            if (rows.All(r => r.Position.HasValue))
-                charts.Add(Chart("Position (gil and unsold salvage)", rows.Select(r => (r.DateValue, (float)r.Position!.Value)), range, g));
-            else
-                charts.Add(Chart("Liquid gil (position needs Allagan Tools on every day)", rows.Where(r => r.Liquid.HasValue).Select(r => (r.DateValue, (float)r.Liquid!.Value)), range, g));
             charts.Add(Chart("Hulls farming", rows.Select(r => (r.DateValue, (float)r.Farming)), range, g));
             charts.Add(Chart("Ceruleum stock", rows.Where(r => r.Ceruleum.HasValue).Select(r => (r.DateValue, (float)r.Ceruleum!.Value)), range, g));
             charts.Add(Chart("Repair kit stock", rows.Where(r => r.Kits.HasValue).Select(r => (r.DateValue, (float)r.Kits!.Value)), range, g));
             charts.Add(Chart("Salvage per day", rows.Select(r => (r.DateValue, (float)r.SalvageDay)), range, g));
         }
-        return new(rows, rows.Count > 0 ? DateLabels.Short(rows[0].DateValue, today) : null, why, charts);
+        return new(rows, rows.Count > 0 ? DateLabels.Short(rows[0].DateValue, today) : null, why, charts, pastNote);
     }
 
     private static HistoryChartData Chart(string title, IEnumerable<(DateOnly Date, float Value)> series, string range, Func<double, string> g)

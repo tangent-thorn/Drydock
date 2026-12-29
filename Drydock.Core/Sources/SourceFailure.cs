@@ -30,6 +30,13 @@ public static class SourceFailure
     public static bool IsTransient(Exception ex) =>
         ex is SqliteException { SqliteErrorCode: 5 or 6 or 11 or 26 } or IOException;
 
+    /// <summary>
+    /// The narrower set a one-time import waits out across refreshes: busy, locked, an I/O error, a file another program holds open. A file that still reads as
+    /// corrupt after <see cref="WithRetry"/> is taken as it is, not as half written.
+    /// </summary>
+    public static bool IsHeld(Exception ex) =>
+        ex is SqliteException { SqliteErrorCode: 5 or 6 or 10 or 14 } or IOException;
+
     /// <summary>Runs the read; one retry after a short pause when it failed in a way another plugin's write explains.</summary>
     public static T WithRetry<T>(Func<(T Value, Exception? Error)> read)
     {

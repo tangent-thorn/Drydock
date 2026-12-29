@@ -57,18 +57,6 @@ public static class PluginRequirements
         NoDataFix = "Log in on a character so Allagan Tools writes inventories.csv. Salvage totals are left out until it does.",
     };
 
-    public static readonly PluginRequirement CashFlow = new(
-        "CashFlow",
-        "CashFlow",
-        false,
-        "Gil history and the repair kit price actually paid.",
-        "Official Dalamud repository",
-        null,
-        "CashFlow/DefaultDbV2.sqlite")
-    {
-        NoDataFix = "Log in on a character so CashFlow creates its database. The repair kit price setting is used until then.",
-    };
-
     public static readonly IReadOnlyList<PluginRequirement> All =
-        [AutoRetainer, SubmarineTracker, AllaganTools, CashFlow];
+        [AutoRetainer, SubmarineTracker, AllaganTools];
 }

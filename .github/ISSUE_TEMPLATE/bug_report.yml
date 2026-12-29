@@ -21,7 +21,6 @@ body:
         - label: AutoRetainer
         - label: Submarine Tracker
         - label: Allagan Tools
-        - label: CashFlow
   - type: dropdown
     id: tab
     attributes:

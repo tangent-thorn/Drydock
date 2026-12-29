@@ -182,3 +182,41 @@ public static class HistoryRecorder
             salvageDay);
     }
 }
+
+/// <summary>The liquid gil series of the History page: Drydock's own days, and the days brought in from a dropped plugin where it has none.</summary>
+public static class HistoryMath
+{
+    /// <summary>
+    /// Every date with a liquid figure, oldest first: <see cref="HistoryRow.Liquid"/> where the day has one, else the gil
+    /// brought in for that date. PastShown is true when any brought-in day is part of the series; LastFilled is the latest
+    /// such day, null when none.
+    /// </summary>
+    public static (IReadOnlyList<GilDay> Series, bool PastShown, DateOnly? LastFilled) LiquidSeries(IReadOnlyList<HistoryRow> rows, IReadOnlyList<GilDay>? past)
+    {
+        var byDate = new SortedDictionary<DateOnly, long>();
+        foreach (var r in rows)
+        {
+            if (r.Liquid is { } l) byDate[r.DateValue] = l;
+        }
+        DateOnly? lastFilled = null;
+        foreach (var d in past ?? [])
+        {
+            if (byDate.TryAdd(d.Date, d.Liquid) && (lastFilled is null || d.Date > lastFilled)) lastFilled = d.Date;
+        }
+        return (byDate.Select(kv => new GilDay(kv.Key, kv.Value)).ToList(), lastFilled is not null, lastFilled);
+    }
+
+    /// <summary>
+    /// The line under the liquid gil chart: "Before Nov 3: gil from CashFlow's records." while every brought-in day lies
+    /// before Drydock's first daily day; "Days Drydock has no record of: gil from CashFlow's records." once one fills a day
+    /// on or after it (a gap, or a day without a liquid figure).
+    /// </summary>
+    public static string GilPastNote(IReadOnlyList<HistoryRow> rows, DateOnly today, DateOnly? lastFilled = null)
+    {
+        var source = $"gil from {DroppedPlugins.CashFlow.Name}'s records.";
+        if (rows.Count == 0) return char.ToUpperInvariant(source[0]) + source[1..];
+        return lastFilled >= rows[0].DateValue
+            ? $"Days Drydock has no record of: {source}"
+            : $"Before {DateLabels.Short(rows[0].DateValue, today)}: {source}";
+    }
+}

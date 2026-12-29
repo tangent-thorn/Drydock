@@ -4,6 +4,7 @@ using Dalamud.Interface;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
 using Drydock.Core.Fleet;
+using Drydock.Core.Sources;
 
 namespace Drydock.Windows;
 
@@ -84,6 +85,7 @@ public sealed class ConfigWindow : Window
             new("Ceruleum price (gil) fuel tanks", () => Int("Ceruleum price (gil)", configuration.FuelPrice, 0, 100000, v => configuration.FuelPrice = v)),
             new("Repair kit price (gil)", () => Int("Repair kit price (gil)", configuration.KitPrice, 0, 1000000, v => configuration.KitPrice = v),
                 () => "Repair kit price: " + status.KitPriceText),
+            new($"Bring in {DroppedPlugins.CashFlow.Name}'s data again", () => DrawImportAgain(DroppedPlugins.CashFlow)),
             // the two rates share one help line, so they show and hide together
             new("Ceruleum per sector, Repair kits per sector, fuel tanks", () =>
             {
@@ -113,6 +115,32 @@ public sealed class ConfigWindow : Window
                 () => "The gap between milestones, 250,000,000 by default: the Overview's next milestone and the Projection's list."),
         ]),
     ];
+
+    // the import runs off the draw thread; its report shows under the button until the window is closed
+    private Task<ImportRecord>? importWork;
+    private string? importReport;
+    private bool importFailed;
+
+    private void DrawImportAgain(DroppedPlugin plugin)
+    {
+        if (importWork is { IsCompleted: true } done)
+        {
+            importWork = null;
+            importFailed = done.IsFaulted || done.Result.State is ImportState.Failed or ImportState.Unreadable;
+            importReport = done.IsFaulted ? $"{plugin.Name}'s data could not be brought in: {done.Exception!.GetBaseException().Message}" : done.Result.Text;
+        }
+        if (importWork is not null) ImGui.TextDisabled("Working...");
+        else if (ImGui.Button($"Bring in {plugin.Name}'s data again"))
+        {
+            importReport = null;
+            importWork = status.ImportAgainAsync(plugin);
+        }
+        if (importReport is { } report)
+        {
+            if (importFailed) ImGui.TextColored(StatusColors.Red, report);
+            else ImGui.TextDisabled(report);
+        }
+    }
 
     private Section[]? sections;
     private string query = string.Empty;
@@ -256,5 +284,6 @@ public sealed class ConfigWindow : Window
         Flush(true);
         // reopened later, settings start unfiltered
         query = string.Empty;
+        importReport = null;
     }
 }

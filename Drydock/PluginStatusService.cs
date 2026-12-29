@@ -64,20 +64,38 @@ internal sealed class PluginStatusService : IDisposable
     private readonly ReadCache<AutoRetainerRead> arCache = new();
     private readonly ReadCache<LootRead> lootCache = new();
     private readonly ReadCache<InventoryRead> inventoryCache = new();
-    private readonly ReadCache<KitPriceRead> kitPriceCache = new();
     private readonly AutoRetainerIpc arIpc;
     private (SourceKey?, SourceKey?, SourceKey?, SourceKey?, int)? historyInputs;
     private bool historyDirty = true;
     private readonly CancellationTokenSource cts = new();
     private static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(2);
     private Task? worker;
-    private Task? background;
+    // every background task still running, so Dispose waits for all of them; only touched under its own lock
+    private readonly List<Task> background = [];
+    // the unload write of queued purchases waits no longer than this for a writer holding history.db
+    private const int DisposeBusyTimeoutSeconds = 2;
 
     private readonly SnapshotPublisher publisher;
     private int fullPending;
-    private HistoryState historyState = new(null, null, null);
+    private HistoryState historyState = new(null, null, null, null);
 
-    private sealed record HistoryState(IReadOnlyList<HistoryRow>? Rows, string? Error, Calibration? Calibration);
+    private sealed record HistoryState(IReadOnlyList<HistoryRow>? Rows, string? Error, Calibration? Calibration, IReadOnlyList<GilDay>? GilPast);
+
+    // the import step runs on the first full refresh, and again on each full refresh while any record is Failed; the queue
+    // of Drydock's own purchases is not written until it is done. Set by the worker and reset by a move aside, both under
+    // historyLock; the worker's early return reads it unlocked.
+    private volatile bool importStepDone;
+    private string? importStepError;
+    private IReadOnlyList<ImportRecord> importRecords = [];
+
+    /// <summary>Market board purchases seen on the game thread; written by the refresh worker after the import step.</summary>
+    public KitPurchaseQueue KitPurchases { get; } = new();
+
+    /// <summary>Each dropped plugin's import as it stands; empty until the first refresh's import step.</summary>
+    public IReadOnlyList<ImportRecord> Imports => Volatile.Read(ref importRecords);
+
+    /// <summary>True while the Setup window's import step waits for an answer.</summary>
+    public bool ImportOffered => DroppedImports.Offered(Imports).Count > 0;
 
     /// <summary>One picture of everything read and derived; a window reads it once per frame and uses that local.</summary>
     public StatusSnapshot Snapshot => publisher.Current;
@@ -88,7 +106,7 @@ internal sealed class PluginStatusService : IDisposable
     public LootRead? Loot => Snapshot.Inputs.Loot;
     /// <summary>Null unless Allagan Tools is ready and its inventory file was read.</summary>
     public InventoryRead? Inventory => Snapshot.Inputs.Inventory;
-    /// <summary>Null unless CashFlow is ready or stale and its purchases were read.</summary>
+    /// <summary>The kit price from the purchases in Drydock's own history; null before the first refresh.</summary>
     public KitPriceRead? KitPrice => Snapshot.Inputs.KitPrice;
 
     /// <summary>The repair kit price line: where the figure comes from, and why it is the setting when it is.</summary>
@@ -172,15 +190,19 @@ internal sealed class PluginStatusService : IDisposable
         {
             if (update is not null) inputs = update(inputs);
             var h = Volatile.Read(ref historyState);
-            return inputs with { HistoryRows = h.Rows, HistoryError = h.Error, Calibration = h.Calibration };
+            return inputs with { HistoryRows = h.Rows, HistoryError = h.Error, Calibration = h.Calibration, GilPast = h.GilPast };
         });
     }
 
     // Disk work the draw thread asked for; Dispose waits for it like for the refresh.
-    private Task<string?> Background(Func<string?> work)
+    private Task<T> Background<T>(Func<T> work)
     {
         var task = Task.Run(work);
-        background = task;
+        lock (background)
+        {
+            background.RemoveAll(t => t.IsCompleted);
+            background.Add(task);
+        }
         return task;
     }
 
@@ -205,7 +227,6 @@ internal sealed class PluginStatusService : IDisposable
         var st = results.First(r => r.Requirement == PluginRequirements.SubmarineTracker);
         var ar = results.First(r => r.Requirement == PluginRequirements.AutoRetainer);
         var ag = results.First(r => r.Requirement == PluginRequirements.AllaganTools);
-        var cf = results.First(r => r.Requirement == PluginRequirements.CashFlow);
         var today = DateOnly.FromDateTime(DateTime.Now);
         // each reader fails on its own: one that throws takes down its own figures and nothing else
         var fleet = Cached(fleetCache, st, staleDays,
@@ -221,10 +242,6 @@ internal sealed class PluginStatusService : IDisposable
         var inventory = Cached(inventoryCache, ag, staleDays,
             () => Guard(() => InventoryToolsCsv.Read(PathFor(ag.Requirement)), e => new InventoryRead(null, e)));
         ct.ThrowIfCancellationRequested();
-        // the median is taken relative to today, so the day is part of the key
-        var kitPrice = Cached(kitPriceCache, cf, today.DayNumber,
-            () => Guard(() => CashFlowDb.ReadKitPrice(PathFor(cf.Requirement), DateTime.Now, TimeZoneInfo.Local), e => new KitPriceRead(null, 0, e)));
-        ct.ThrowIfCancellationRequested();
         var held = Snapshot.Inputs;
         var salvageNames = held.SalvageNames ?? LoadSalvageNames();
         var (gameData, gameDataError, sectors) = (held.GameData, held.GameDataError, held.Sectors);
@@ -236,27 +253,168 @@ internal sealed class PluginStatusService : IDisposable
         var (tankPrice, tankRank) = held.TankCreditPriceFromGame is { } heldPrice ? (heldPrice, held.TankRankFromGame) : LoadTankPrice();
         var joined = SnapshotBuilder.Join(fleet, arRead, today, TimeZoneInfo.Local);
         ct.ThrowIfCancellationRequested();
+        // before anything this refresh writes: what a dropped plugin held lands first
+        RunImportStep(ct);
         RecordHistory(results, fleet, loot, arRead, joined, inventory, salvageNames, (fleetCache.Key, lootCache.Key, arCache.Key, inventoryCache.Key, today.DayNumber), ct);
-        Publish(i => i with
+        lock (historyLock)
         {
-            Results = results,
-            Fleet = fleet,
-            AutoRetainer = arRead,
-            Loot = loot,
-            Inventory = inventory,
-            KitPrice = kitPrice,
-            LastRefreshLocal = DateTime.Now,
-            SalvageNames = salvageNames,
-            Sectors = sectors,
-            GameData = gameData,
-            GameDataError = gameDataError,
-            TankCreditPriceFromGame = tankPrice,
-            TankRankFromGame = tankRank,
-        });
+            // while a dropped plugin's import is Failed its purchases are not in yet: Drydock's own wait for it
+            if (importStepDone) DrainKitPurchases();
+            var kitPrice = ReadKitPrice();
+            // published under the lock it was read under, so an import's newer price (AfterImport) is never overwritten by this one
+            Publish(i => i with
+            {
+                Results = results,
+                Fleet = fleet,
+                AutoRetainer = arRead,
+                Loot = loot,
+                Inventory = inventory,
+                KitPrice = kitPrice,
+                LastRefreshLocal = DateTime.Now,
+                SalvageNames = salvageNames,
+                Sectors = sectors,
+                GameData = gameData,
+                GameDataError = gameDataError,
+                TankCreditPriceFromGame = tankPrice,
+                TankRankFromGame = tankRank,
+            });
+        }
+    }
+
+    // under historyLock
+    private KitPriceRead ReadKitPrice() => Guard(() => history.ReadKitPrice(DateTime.Now, TimeZoneInfo.Local), e => new KitPriceRead(null, 0, e));
+
+    private void RunImportStep(CancellationToken ct)
+    {
+        if (importStepDone) return;
+        IReadOnlyList<ImportRecord> records;
+        var offerPending = config.ImportOfferPending;
+        var stepStart = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        lock (historyLock)
+        {
+            records = Guard(
+                () => DroppedImports.OnFirstRefresh(history, offerPending, p => probe.PathFor(p.ConfigPath), TimeZoneInfo.Local, DateTimeOffset.UtcNow.ToUnixTimeSeconds()),
+                e => DroppedPlugins.All.Select(p => new ImportRecord(p.Key, ImportState.Failed, 0, 0, null, null, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), e)).ToList());
+            if (records.Any(r => r.State == ImportState.Imported))
+            {
+                // the history read and its inputs: without this a retry that succeeds later would wait for a moved input
+                historyInputs = null;
+                historyDirty = true;
+            }
+            // swapped under the lock, like SetImport, so a background answer never reads half a step
+            Volatile.Write(ref importRecords, records);
+            // set under the lock too, so a move aside in between cannot mark the new file's step done
+            if (DroppedImports.StepDone(records)) importStepDone = true;
+        }
+        // retried on every full refresh while it fails: logged when the error changes, not each time
+        var failed = string.Join("; ", records.Where(r => r.State == ImportState.Failed).Select(r => r.Name + ": " + r.Error));
+        if (failed.Length > 0 && failed != importStepError)
+        {
+            foreach (var r in records.Where(r => r.State == ImportState.Failed))
+                Plugin.Log.Warning("Drydock could not bring in {0}'s data: {1}", r.Name, r.Error ?? "");
+        }
+        importStepError = failed.Length > 0 ? failed : null;
+        // only what this step brought in or failed to read; a marker from an earlier load is not news
+        foreach (var r in records.Where(r => r.State == ImportState.Imported && r.DoneUtc >= stepStart))
+            Plugin.Log.Information("Drydock: " + r.Text);
+        foreach (var r in records.Where(r => r.State == ImportState.Unreadable && r.DoneUtc >= stepStart))
+            Plugin.Log.Warning("Drydock: " + r.Text);
+        if (!DroppedImports.StepDone(records)) return;
+        // every dropped plugin has its marker now; config saves belong to the framework thread like the windows' own
+        // an unload that gave up waiting for this worker must not have an old configuration saved over the next one
+        if (offerPending && !ct.IsCancellationRequested)
+            Plugin.Framework.RunOnFrameworkThread(() =>
+            {
+                if (ct.IsCancellationRequested) return;
+                config.ImportOfferPending = false;
+                try { config.Save(); }
+                catch (Exception ex) { Plugin.Log.Warning(ex, "Drydock could not save its configuration"); }
+            });
+    }
+
+    // under historyLock
+    private void DrainKitPurchases()
+    {
+        if (Guard(() => KitPurchases.DrainTo(history), e => e) is { } drainError && readerErrors.First("kit purchases " + drainError))
+            Plugin.Log.Warning("Drydock could not record a repair kit purchase: " + drainError);
+    }
+
+    /// <summary>
+    /// The Setup window's answer, off the calling thread: imports each offered plugin whose key is in
+    /// <paramref name="import"/> and skips the others. Skip is an empty set.
+    /// </summary>
+    public Task<IReadOnlyList<ImportRecord>> AnswerImportOfferAsync(IReadOnlySet<string> import) => Background<IReadOnlyList<ImportRecord>>(() =>
+    {
+        var done = new List<ImportRecord>();
+        foreach (var offered in DroppedImports.Offered(Imports))
+        {
+            var plugin = DroppedPlugins.All.FirstOrDefault(p => p.Key == offered.Source);
+            if (plugin is null) continue;
+            // a failed answer leaves the offer standing, so Import and Skip stay; the window shows the error under them
+            done.Add(import.Contains(plugin.Key) ? ImportNow(plugin) : SkipNow(plugin));
+        }
+        AfterImport();
+        return done;
+    });
+
+    /// <summary>The Settings button: brings the plugin's data in again, off the calling thread; the task's result is the report.</summary>
+    public Task<ImportRecord> ImportAgainAsync(DroppedPlugin plugin) => Background(() =>
+    {
+        var record = ImportNow(plugin);
+        AfterImport();
+        return record;
+    });
+
+    // a Failed result goes to the caller only (the window shows it by its button); the record shown stays the stored one
+    private ImportRecord ImportNow(DroppedPlugin plugin)
+    {
+        ImportRecord record;
+        lock (historyLock)
+            record = Guard(() => DroppedImports.Import(history, plugin, probe.PathFor(plugin.ConfigPath), TimeZoneInfo.Local, DateTimeOffset.UtcNow.ToUnixTimeSeconds()),
+                e => new ImportRecord(plugin.Key, ImportState.Failed, 0, 0, null, null, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), e));
+        if (record.State == ImportState.Failed) Plugin.Log.Warning("Drydock could not bring in {0}'s data: {1}", record.Name, record.Error ?? "");
+        // a run that found nothing after an earlier import left that marker, and the windows keep showing it
+        var kept = record.State == ImportState.Failed
+            || (record.State is ImportState.Nothing or ImportState.Unreadable) && Imports.Any(r => r.Source == plugin.Key && r.State == ImportState.Imported);
+        if (!kept) SetImport(record);
+        return record;
+    }
+
+    private ImportRecord SkipNow(DroppedPlugin plugin)
+    {
+        ImportRecord record;
+        lock (historyLock)
+            record = Guard(() => DroppedImports.Skip(history, plugin, DateTimeOffset.UtcNow.ToUnixTimeSeconds()),
+                e => new ImportRecord(plugin.Key, ImportState.Failed, 0, 0, null, null, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), e));
+        if (record.State != ImportState.Failed) SetImport(record);
+        return record;
+    }
+
+    // only the background task and the first refresh write the list; each swaps in a new one
+    private void SetImport(ImportRecord record)
+    {
+        lock (historyLock)
+        {
+            var list = Imports.Where(r => r.Source != record.Source).Append(record).ToList();
+            Volatile.Write(ref importRecords, list);
+        }
+    }
+
+    // the history page and the kit price show what was brought in without waiting for the next refresh
+    private void AfterImport()
+    {
+        lock (historyLock)
+        {
+            historyInputs = null;
+            historyDirty = true;
+            ReadHistory();
+            var kitPrice = ReadKitPrice();
+            Publish(i => i with { KitPrice = kitPrice });
+        }
     }
 
     /// <summary>Removes every stored day and reads the file again, off the calling thread; the task's result is the error, or null.</summary>
-    public Task<string?> DeleteHistoryAsync() => Background(() =>
+    public Task<string?> DeleteHistoryAsync() => Background<string?>(() =>
     {
         lock (historyLock)
         {
@@ -270,7 +428,7 @@ internal sealed class PluginStatusService : IDisposable
     });
 
     /// <summary>For a corrupt file or one from a newer Drydock: renames it to history.db.bak and starts a new one, off the calling thread. The task's result is the error, or null.</summary>
-    public Task<string?> MoveHistoryAsideAsync() => Background(() =>
+    public Task<string?> MoveHistoryAsideAsync() => Background<string?>(() =>
     {
         lock (historyLock)
         {
@@ -281,6 +439,10 @@ internal sealed class PluginStatusService : IDisposable
             {
                 historyRows = null;
                 calibration = null;
+                gilPast = null;
+                // the new file has no markers: its import step runs on the next full refresh, as on an update
+                Volatile.Write(ref importRecords, []);
+                importStepDone = false;
             }
             ReadHistory(error);
             Publish(null);
@@ -296,6 +458,7 @@ internal sealed class PluginStatusService : IDisposable
     private IReadOnlyList<HistoryRow>? historyRows;
     private string? historyError;
     private Calibration? calibration;
+    private IReadOnlyList<GilDay>? gilPast;
 
     // Today's row after each refresh that read a fresh, non-empty fleet and loot; the last write of the day wins.
     // Failures are kept for the History tab and never reach the game.
@@ -345,7 +508,7 @@ internal sealed class PluginStatusService : IDisposable
             lock (historyLock)
             {
                 historyError = ex.GetType().Name + ": " + ex.Message;
-                Volatile.Write(ref historyState, new(historyRows, historyError, calibration));
+                Volatile.Write(ref historyState, new(historyRows, historyError, calibration, gilPast));
             }
             Plugin.Log.Error(ex, "Drydock history failed");
         }
@@ -366,8 +529,11 @@ internal sealed class PluginStatusService : IDisposable
                 calibration = null;
                 Plugin.Log.Warning(ex, "Drydock could not calibrate from its history");
             }
+            // the days brought in from a dropped plugin, for the liquid gil chart; kept as they were when the read fails
+            var past = history.ReadGilPast();
+            if (past.Days is not null) gilPast = past.Days;
         }
-        Volatile.Write(ref historyState, new(historyRows, historyError, calibration));
+        Volatile.Write(ref historyState, new(historyRows, historyError, calibration, gilPast));
     }
 
     private static readonly LogOnce readerErrors = new();
@@ -483,15 +649,31 @@ internal sealed class PluginStatusService : IDisposable
         pi.ActivePluginsChanged -= OnActivePluginsChanged;
         Refreshed = null;
         cts.Cancel();
+        Task[] running;
+        lock (background) running = [worker ?? Task.CompletedTask, .. background];
         try
         {
-            Task[] running = [worker ?? Task.CompletedTask, background ?? Task.CompletedTask];
             if (!Task.WaitAll(running, StopTimeout))
                 Plugin.Log.Warning("Drydock's worker did not stop within {0} s", StopTimeout.TotalSeconds);
         }
         catch (Exception ex)
         {
             Plugin.Log.Warning(ex, "Drydock's worker ended with an error");
+        }
+        // Purchases still queued would be lost with the load. Only once nothing else can write: a worker still running
+        // after the timeout keeps the store, and they are dropped rather than raced. Written even while an import step is
+        // Failed, the one exception to waiting for it: the later import inserts or ignores its rows, and the duplicate rule
+        // counts a purchase both plugins saw once, so the values stay right.
+        // A short busy timeout: this runs on the game thread, and another process holding history.db must not freeze it for
+        // SQLite's default 30 s; the purchases are skipped with a log line then.
+        if (running.All(t => t.IsCompleted))
+        {
+            lock (historyLock)
+            {
+                var queued = KitPurchases.Count;
+                if (Guard(() => KitPurchases.DrainTo(history, DisposeBusyTimeoutSeconds), e => e) is { } drainError)
+                    Plugin.Log.Warning("Drydock could not record {0} repair kit purchase(s) on unload, skipped: {1}", queued, drainError);
+            }
         }
         cts.Dispose();
     }

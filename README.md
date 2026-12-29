@@ -56,8 +56,10 @@ then install Drydock from /xlplugins.
 
 - AutoRetainer, from the Puni.sh repo (https://love.puni.sh/ment.json). Required.
 - Submarine Tracker. Required.
-- Allagan Tools and CashFlow are optional. Allagan Tools adds the salvage
-  you haven't sold yet, CashFlow uses what you actually paid for repair kits.
+- Allagan Tools is optional. It adds the salvage you haven't sold yet.
+
+Repair kit prices come from what you pay on the market board. If you had
+CashFlow, Drydock brings its kit purchases and gil history over once.
 
 `/drydock setup` tells you what's missing.
 
